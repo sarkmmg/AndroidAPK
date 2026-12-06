@@ -29,6 +29,7 @@ jobs:
           echo "PATH=$PATH:$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools" >> $GITHUB_ENV
           if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
             yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" --licenses || true
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" "platforms;android-35" "build-tools;35.0.0" || true
           fi
 
       - name: Set up Gradle 8.10.2
@@ -40,9 +41,9 @@ jobs:
         run: |
           if [ -f "./gradlew" ]; then
             chmod +x ./gradlew
-            ./gradlew testDebugUnitTest assembleDebug
+            ./gradlew testDebugUnitTest assembleDebug --stacktrace
           else
-            gradle testDebugUnitTest assembleDebug
+            gradle testDebugUnitTest assembleDebug --stacktrace
           fi
 
       - name: Upload Debug APK Artifact
