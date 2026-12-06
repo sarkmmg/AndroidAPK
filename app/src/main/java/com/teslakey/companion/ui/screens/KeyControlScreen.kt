@@ -1,0 +1,378 @@
+package com.teslakey.companion.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.teslakey.companion.R
+import com.teslakey.companion.ble.BleConnectionState
+import com.teslakey.companion.ble.DiscoveredTesla
+import com.teslakey.companion.ble.EnrollmentState
+import com.teslakey.companion.ble.VehicleClosureState
+import com.teslakey.companion.ble.VinUtils
+import com.teslakey.companion.ui.theme.HairlineBorder
+import com.teslakey.companion.ui.theme.SurfaceCard
+import com.teslakey.companion.ui.theme.SurfaceElevated
+import com.teslakey.companion.ui.theme.TeslaCrimson
+import com.teslakey.companion.ui.theme.TextPrimary
+import com.teslakey.companion.ui.theme.TextSecondary
+
+@Composable
+fun KeyControlScreen(
+    vin: String,
+    onVinChange: (String) -> Unit,
+    hasRequiredPermissions: Boolean,
+    isBluetoothEnabled: Boolean,
+    connectionState: BleConnectionState,
+    discoveredCars: List<DiscoveredTesla>,
+    enrollmentState: EnrollmentState,
+    closureState: VehicleClosureState,
+    passivePhoneKeyEnabled: Boolean,
+    lastError: String?,
+    onRequestPermissions: () -> Unit,
+    onEnableBluetooth: () -> Unit,
+    onStartScan: () -> Unit,
+    onStopScan: () -> Unit,
+    onConnectCar: (DiscoveredTesla) -> Unit,
+    onDisconnect: () -> Unit,
+    onEnrollKey: () -> Unit,
+    onLock: () -> Unit,
+    onUnlockWithBiometric: () -> Unit,
+    onTrunkWithBiometric: () -> Unit,
+    onFrunkWithBiometric: () -> Unit,
+    onTogglePassivePhoneKey: (Boolean) -> Unit
+) {
+    val expectedBleName = if (VinUtils.isValidVin(vin)) VinUtils.vinToBleLocalName(vin) else null
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.key_title),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = TextPrimary
+        )
+
+        if (!hasRequiredPermissions) {
+            PermissionRationaleCard(onGrantClick = onRequestPermissions)
+        } else if (!isBluetoothEnabled) {
+            BluetoothOffBanner(onEnableBluetoothClick = onEnableBluetooth)
+        }
+
+        if (!lastError.isNullOrBlank()) {
+            Surface(
+                color = TeslaCrimson.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, TeslaCrimson.copy(alpha = 0.5f))
+            ) {
+                Text(
+                    text = lastError,
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+
+        // VIN & Expected BLE Name Card
+        Surface(
+            color = SurfaceCard,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, HairlineBorder)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = vin,
+                    onValueChange = { onVinChange(it.uppercase().take(17)) },
+                    label = { Text(stringResource(R.string.vin_label)) },
+                    placeholder = { Text(stringResource(R.string.vin_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (expectedBleName != null) {
+                    Text(
+                        text = stringResource(R.string.ble_expected_name, expectedBleName),
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            if (connectionState == BleConnectionState.SCANNING) onStopScan() else onStartScan()
+                        },
+                        enabled = hasRequiredPermissions && isBluetoothEnabled,
+                        colors = ButtonDefaults.buttonColors(containerColor = TeslaCrimson),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Text(
+                            if (connectionState == BleConnectionState.SCANNING)
+                                stringResource(R.string.stop_scan)
+                            else
+                                stringResource(R.string.scan_vehicles)
+                        )
+                    }
+                    if (connectionState == BleConnectionState.CONNECTED) {
+                        OutlinedButton(
+                            onClick = onDisconnect,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text(stringResource(R.string.disconnect_device), color = TextPrimary)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Discovered Tesla BLE Devices
+        if (discoveredCars.isNotEmpty()) {
+            Surface(
+                color = SurfaceCard,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, HairlineBorder)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    discoveredCars.forEach { car ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = car.localName,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = "${car.address} · ${car.rssi} dBm",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                            Button(
+                                onClick = { onConnectCar(car) },
+                                colors = ButtonDefaults.buttonColors(containerColor = SurfaceElevated),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(stringResource(R.string.connect_device), color = TextPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Key Enrollment (StrongBox EC P-256 + Whitelist)
+        Surface(
+            color = SurfaceCard,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, HairlineBorder)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Key, contentDescription = null, tint = TeslaCrimson)
+                    Text(
+                        text = stringResource(R.string.enroll_key),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                }
+
+                if (enrollmentState == EnrollmentState.REQUEST_SENT_TAP_KEYCARD) {
+                    Surface(
+                        color = TeslaCrimson.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, TeslaCrimson)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.enroll_instruction),
+                            color = TextPrimary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = onEnrollKey,
+                    enabled = connectionState == BleConnectionState.CONNECTED,
+                    colors = ButtonDefaults.buttonColors(containerColor = TeslaCrimson),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text(stringResource(R.string.enroll_key), fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        // Vehicle Lock / Unlock / Trunk / Frunk Actions
+        Surface(
+            color = SurfaceCard,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, HairlineBorder)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (closureState.locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                            contentDescription = null,
+                            tint = if (closureState.locked) TextSecondary else TeslaCrimson
+                        )
+                        Text(
+                            text = if (closureState.locked) stringResource(R.string.lock_car) else stringResource(R.string.unlock_car),
+                            color = TextPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Icon(Icons.Rounded.DirectionsCar, contentDescription = null, tint = TextSecondary)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(
+                        onClick = onLock,
+                        enabled = connectionState == BleConnectionState.CONNECTED,
+                        colors = ButtonDefaults.buttonColors(containerColor = SurfaceElevated),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Text(stringResource(R.string.lock_car), color = TextPrimary)
+                    }
+                    Button(
+                        onClick = onUnlockWithBiometric,
+                        enabled = connectionState == BleConnectionState.CONNECTED,
+                        colors = ButtonDefaults.buttonColors(containerColor = TeslaCrimson),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Text(stringResource(R.string.unlock_car), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onTrunkWithBiometric,
+                        enabled = connectionState == BleConnectionState.CONNECTED,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Text(stringResource(R.string.trunk_toggle), color = TextPrimary)
+                    }
+                    OutlinedButton(
+                        onClick = onFrunkWithBiometric,
+                        enabled = connectionState == BleConnectionState.CONNECTED,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Text(stringResource(R.string.frunk_open), color = TextPrimary)
+                    }
+                }
+            }
+        }
+
+        // Passive Phone-Key Mode (Off by default)
+        Surface(
+            color = SurfaceCard,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, HairlineBorder)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = stringResource(R.string.passive_mode_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.passive_mode_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+                Switch(
+                    checked = passivePhoneKeyEnabled,
+                    onCheckedChange = onTogglePassivePhoneKey,
+                    colors = SwitchDefaults.colors(checkedTrackColor = TeslaCrimson)
+                )
+            }
+        }
+    }
+}
