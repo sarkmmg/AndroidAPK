@@ -1,0 +1,3 @@
+-keep class com.teslakey.companion.telemetry.** { *; }
+-keep class com.teslakey.companion.proto.** { *; }
+-dontwarn kotlinx.serialization.**

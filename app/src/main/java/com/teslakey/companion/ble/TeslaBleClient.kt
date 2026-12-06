@@ -1,0 +1,579 @@
+package com.teslakey.companion.ble
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.Context
+import android.os.Build
+import com.google.protobuf.ByteString
+import com.teslakey.companion.proto.KeysProto
+import com.teslakey.companion.proto.SignaturesProto
+import com.teslakey.companion.proto.UniversalMessageProto
+import com.teslakey.companion.proto.VcsecProto
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.security.SecureRandom
+import java.util.UUID
+
+data class DiscoveredTesla(
+    val address: String,
+    val localName: String,
+    val rssi: Int,
+    val device: BluetoothDevice? = null
+)
+
+enum class BleConnectionState {
+    DISCONNECTED,
+    SCANNING,
+    CONNECTING,
+    CONNECTED,
+    ERROR
+}
+
+enum class EnrollmentState {
+    IDLE,
+    REQUEST_SENT_TAP_KEYCARD,
+    ENROLLED,
+    FAILED
+}
+
+data class VehicleClosureState(
+    val locked: Boolean = true,
+    val rearTrunkOpen: Boolean = false,
+    val frontTrunkOpen: Boolean = false,
+    val chargePortOpen: Boolean = false
+)
+
+private data class ActiveVehicleSession(
+    val sessionKey: ByteArray,
+    val epoch: ByteArray,
+    var counter: Int,
+    val baseClockSeconds: Int,
+    val establishedAtSystemMs: Long
+)
+
+/**
+ * Tesla Vehicle Command BLE GATT Client.
+ *
+ * Verified UUIDs from github.com/teslamotors/vehicle-command (pkg/protocol/protocol.md):
+ * - Service UUID:               00000211-b2d1-43f0-9b88-960cebf8b91e
+ * - Write Characteristic:       00000212-b2d1-43f0-9b88-960cebf8b91e (Write with response)
+ * - Read/Indicate Characteristic: 00000213-b2d1-43f0-9b88-960cebf8b91e
+ */
+class TeslaBleClient(
+    private val context: Context,
+    private val keystoreManager: TeslaKeystoreManager
+) {
+    private val bluetoothManager =
+        context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+    private val adapter: BluetoothAdapter? get() = bluetoothManager.adapter
+    private val secureRandom = SecureRandom()
+
+    private val _connectionState = MutableStateFlow(BleConnectionState.DISCONNECTED)
+    val connectionState: StateFlow<BleConnectionState> = _connectionState.asStateFlow()
+
+    private val _discoveredCars = MutableStateFlow<List<DiscoveredTesla>>(emptyList())
+    val discoveredCars: StateFlow<List<DiscoveredTesla>> = _discoveredCars.asStateFlow()
+
+    private val _enrollmentState = MutableStateFlow(EnrollmentState.IDLE)
+    val enrollmentState: StateFlow<EnrollmentState> = _enrollmentState.asStateFlow()
+
+    private val _closureState = MutableStateFlow(VehicleClosureState())
+    val closureState: StateFlow<VehicleClosureState> = _closureState.asStateFlow()
+
+    private val _lastError = MutableStateFlow<String?>(null)
+    val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
+    private var activeGatt: BluetoothGatt? = null
+    private var writeCharacteristic: BluetoothGattCharacteristic? = null
+    private var indicateCharacteristic: BluetoothGattCharacteristic? = null
+    private var negotiatedMtu: Int = 23
+    private val reassembler = TeslaBleFrameCodec.StreamReassembler()
+    private val writeQueue = ArrayDeque<ByteArray>()
+    private var isWriting = false
+
+    private var activeVin: String = ""
+    private var lastSessionChallenge: ByteArray = ByteArray(16)
+    private var activeSession: ActiveVehicleSession? = null
+
+    fun isBluetoothEnabled(): Boolean = adapter?.isEnabled == true
+
+    fun setActiveVin(vin: String) {
+        activeVin = vin.trim().uppercase()
+    }
+
+    private val scanCallback = object : ScanCallback() {
+        @SuppressLint("MissingPermission")
+        override fun onScanResult(callbackType: Int, result: ScanResult) {
+            val name = result.scanRecord?.deviceName ?: result.device.name
+            if (!VinUtils.isTeslaBleName(name)) return
+
+            val entry = DiscoveredTesla(
+                address = result.device.address,
+                localName = name!!,
+                rssi = result.rssi,
+                device = result.device
+            )
+            val current = _discoveredCars.value.toMutableList()
+            val idx = current.indexOfFirst { it.address == entry.address }
+            if (idx >= 0) current[idx] = entry else current.add(entry)
+            _discoveredCars.value = current.sortedByDescending { it.rssi }
+        }
+
+        override fun onScanFailed(errorCode: Int) {
+            _lastError.value = "BLE scan failed (code $errorCode)"
+            _connectionState.value = BleConnectionState.ERROR
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun startScan(vin: String = activeVin) {
+        if (vin.isNotBlank()) setActiveVin(vin)
+        if (!isBluetoothEnabled()) {
+            _lastError.value = "Bluetooth is turned off"
+            _connectionState.value = BleConnectionState.ERROR
+            return
+        }
+        val scanner = adapter?.bluetoothLeScanner ?: run {
+            _lastError.value = "BLE scanner unavailable"
+            _connectionState.value = BleConnectionState.ERROR
+            return
+        }
+        _lastError.value = null
+        _discoveredCars.value = emptyList()
+        _connectionState.value = BleConnectionState.SCANNING
+
+        val settings = ScanSettings.Builder()
+            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .build()
+        scanner.startScan(null, settings, scanCallback)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun stopScan() {
+        adapter?.bluetoothLeScanner?.stopScan(scanCallback)
+        if (_connectionState.value == BleConnectionState.SCANNING) {
+            _connectionState.value = BleConnectionState.DISCONNECTED
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun connect(device: BluetoothDevice, vin: String = activeVin) {
+        if (vin.isNotBlank()) setActiveVin(vin)
+        stopScan()
+        activeSession = null
+        _connectionState.value = BleConnectionState.CONNECTING
+        _lastError.value = null
+        activeGatt?.close()
+        activeGatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun disconnect() {
+        activeGatt?.disconnect()
+        activeGatt?.close()
+        activeGatt = null
+        writeCharacteristic = null
+        indicateCharacteristic = null
+        writeQueue.clear()
+        isWriting = false
+        activeSession = null
+        _connectionState.value = BleConnectionState.DISCONNECTED
+    }
+
+    /**
+     * Requests ephemeral session info (vehicle public key, epoch, counter, clock_time)
+     * from DOMAIN_VEHICLE_SECURITY so subsequent commands can be HMAC-SHA256 authenticated.
+     */
+    fun requestSessionInfo(): Boolean {
+        val publicKeyBytes = keystoreManager.getOrCreatePublicKeyBytes()
+        lastSessionChallenge = ByteArray(16).also { secureRandom.nextBytes(it) }
+        val req = UniversalMessageProto.SessionInfoRequest.newBuilder()
+            .setPublicKey(ByteString.copyFrom(publicKeyBytes))
+            .setChallenge(ByteString.copyFrom(lastSessionChallenge))
+            .build()
+
+        val routable = UniversalMessageProto.RoutableMessage.newBuilder()
+            .setToDestination(
+                UniversalMessageProto.Destination.newBuilder()
+                    .setDomain(UniversalMessageProto.Domain.DOMAIN_VEHICLE_SECURITY)
+                    .build()
+            )
+            .setSessionInfoRequest(req)
+            .setUuid(ByteString.copyFrom(lastSessionChallenge))
+            .build()
+
+        return enqueueRoutableFrame(routable.toByteArray())
+    }
+
+    /**
+     * Initiates key enrollment: generates EC P-256 key in Android Keystore (StrongBox if supported)
+     * and transmits VCSEC WhitelistOperation (addKeyToWhitelistAndAddPermissions, ROLE_OWNER)
+     * signed with SIGNATURE_TYPE_PRESENT_KEY (approved by tapping NFC key card on console).
+     */
+    fun sendAddKeyToWhitelist(): Boolean {
+        val publicKeyBytes = keystoreManager.getOrCreatePublicKeyBytes()
+        val whitelistOp = VcsecProto.WhitelistOperation.newBuilder()
+            .setAddKeyToWhitelistAndAddPermissions(
+                VcsecProto.PermissionChange.newBuilder()
+                    .setKey(
+                        VcsecProto.PublicKey.newBuilder()
+                            .setPublicKeyRaw(ByteString.copyFrom(publicKeyBytes))
+                            .build()
+                    )
+                    .setKeyRole(KeysProto.Role.ROLE_OWNER)
+                    .build()
+            )
+            .build()
+
+        val unsigned = VcsecProto.UnsignedMessage.newBuilder()
+            .setWhitelistOperation(whitelistOp)
+            .build()
+
+        val vcsecMsg = VcsecProto.ToVCSECMessage.newBuilder()
+            .setSignedMessage(
+                VcsecProto.SignedMessage.newBuilder()
+                    .setProtobufMessageAsBytes(unsigned.toByteString())
+                    .setSignatureType(VcsecProto.SignatureType.SIGNATURE_TYPE_PRESENT_KEY)
+                    .build()
+            )
+            .build()
+
+        val sent = sendUnsignedOrPresentKeyVcsec(vcsecMsg.toByteArray())
+        _enrollmentState.value = if (sent) {
+            EnrollmentState.REQUEST_SENT_TAP_KEYCARD
+        } else {
+            EnrollmentState.FAILED
+        }
+        return sent
+    }
+
+    fun sendRkeAction(action: VcsecProto.RKEAction_E): Boolean {
+        val unsigned = VcsecProto.UnsignedMessage.newBuilder()
+            .setRKEAction(action)
+            .build()
+        val vcsecMsg = VcsecProto.ToVCSECMessage.newBuilder()
+            .setUnsignedMessage(unsigned)
+            .build()
+        return sendAuthenticatedVcsecCommand(vcsecMsg.toByteArray())
+    }
+
+    fun sendRearTrunkMove(moveType: VcsecProto.ClosureMoveType_E): Boolean {
+        val closure = VcsecProto.ClosureMoveRequest.newBuilder()
+            .setRearTrunk(moveType)
+            .build()
+        val unsigned = VcsecProto.UnsignedMessage.newBuilder()
+            .setClosureMoveRequest(closure)
+            .build()
+        val vcsecMsg = VcsecProto.ToVCSECMessage.newBuilder()
+            .setUnsignedMessage(unsigned)
+            .build()
+        return sendAuthenticatedVcsecCommand(vcsecMsg.toByteArray())
+    }
+
+    fun sendFrunkOpen(): Boolean {
+        val closure = VcsecProto.ClosureMoveRequest.newBuilder()
+            .setFrontTrunk(VcsecProto.ClosureMoveType_E.CLOSURE_MOVE_TYPE_OPEN)
+            .build()
+        val unsigned = VcsecProto.UnsignedMessage.newBuilder()
+            .setClosureMoveRequest(closure)
+            .build()
+        val vcsecMsg = VcsecProto.ToVCSECMessage.newBuilder()
+            .setUnsignedMessage(unsigned)
+            .build()
+        return sendAuthenticatedVcsecCommand(vcsecMsg.toByteArray())
+    }
+
+    private fun sendUnsignedOrPresentKeyVcsec(vcsecBytes: ByteArray): Boolean {
+        val routable = UniversalMessageProto.RoutableMessage.newBuilder()
+            .setToDestination(
+                UniversalMessageProto.Destination.newBuilder()
+                    .setDomain(UniversalMessageProto.Domain.DOMAIN_VEHICLE_SECURITY)
+                    .build()
+            )
+            .setProtobufMessageAsBytes(ByteString.copyFrom(vcsecBytes))
+            .build()
+        return enqueueRoutableFrame(routable.toByteArray())
+    }
+
+    private fun sendAuthenticatedVcsecCommand(vcsecBytes: ByteArray): Boolean {
+        val session = activeSession
+        if (session == null) {
+            requestSessionInfo()
+            _lastError.value = "Session handshake requested; retry command once SessionInfo completes."
+            return false
+        }
+
+        val publicKeyBytes = keystoreManager.getOrCreatePublicKeyBytes()
+        session.counter += 1
+        val elapsedSeconds = ((System.currentTimeMillis() - session.establishedAtSystemMs) / 1000L).toInt()
+        val expiresAt = session.baseClockSeconds + elapsedSeconds + COMMAND_TTL_SECONDS
+
+        val authKey = TeslaSessionCrypto.deriveCommandAuthKey(session.sessionKey)
+        val metadata = TeslaSessionCrypto.encodeCommandMetadataTlv(
+            signatureType = SignaturesProto.SignatureType.SIGNATURE_TYPE_HMAC_PERSONALIZED,
+            domain = UniversalMessageProto.Domain.DOMAIN_VEHICLE_SECURITY,
+            vin = activeVin,
+            epoch = session.epoch,
+            expiresAtSeconds = expiresAt,
+            counter = session.counter
+        )
+        val tag = TeslaSessionCrypto.computeHmacTag(authKey, metadata, vcsecBytes)
+
+        val signatureData = SignaturesProto.SignatureData.newBuilder()
+            .setSignerIdentity(
+                SignaturesProto.KeyIdentity.newBuilder()
+                    .setPublicKey(ByteString.copyFrom(publicKeyBytes))
+                    .build()
+            )
+            .setHMACPersonalizedData(
+                SignaturesProto.HMAC_Personalized_Signature_Data.newBuilder()
+                    .setEpoch(ByteString.copyFrom(session.epoch))
+                    .setCounter(session.counter)
+                    .setExpiresAt(expiresAt)
+                    .setTag(ByteString.copyFrom(tag))
+                    .build()
+            )
+            .build()
+
+        val routable = UniversalMessageProto.RoutableMessage.newBuilder()
+            .setToDestination(
+                UniversalMessageProto.Destination.newBuilder()
+                    .setDomain(UniversalMessageProto.Domain.DOMAIN_VEHICLE_SECURITY)
+                    .build()
+            )
+            .setProtobufMessageAsBytes(ByteString.copyFrom(vcsecBytes))
+            .setSignatureData(signatureData)
+            .build()
+
+        return enqueueRoutableFrame(routable.toByteArray())
+    }
+
+    private fun enqueueRoutableFrame(routableBytes: ByteArray): Boolean {
+        val char = writeCharacteristic ?: return false
+        val framed = TeslaBleFrameCodec.encodeFrame(routableBytes)
+        val chunks = TeslaBleFrameCodec.fragmentForMtu(framed, negotiatedMtu)
+        chunks.forEach { writeQueue.addLast(it) }
+        drainWriteQueue(char)
+        return true
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun drainWriteQueue(characteristic: BluetoothGattCharacteristic) {
+        if (isWriting || writeQueue.isEmpty()) return
+        val gatt = activeGatt ?: return
+        val nextChunk = writeQueue.removeFirst()
+        isWriting = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            gatt.writeCharacteristic(
+                characteristic,
+                nextChunk,
+                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            @Suppress("DEPRECATION")
+            characteristic.value = nextChunk
+            @Suppress("DEPRECATION")
+            gatt.writeCharacteristic(characteristic)
+        }
+    }
+
+    private val gattCallback = object : BluetoothGattCallback() {
+        @SuppressLint("MissingPermission")
+        override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            if (newState == BluetoothProfile.STATE_CONNECTED) {
+                gatt.requestMtu(512)
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                _connectionState.value = BleConnectionState.DISCONNECTED
+                writeQueue.clear()
+                isWriting = false
+                activeSession = null
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                negotiatedMtu = mtu
+            }
+            gatt.discoverServices()
+        }
+
+        @SuppressLint("MissingPermission")
+        override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                _lastError.value = "GATT service discovery failed ($status)"
+                _connectionState.value = BleConnectionState.ERROR
+                return
+            }
+            val service = gatt.getService(TESLA_BLE_SERVICE_UUID)
+            if (service == null) {
+                _lastError.value = "Tesla BLE service 00000211 not found"
+                _connectionState.value = BleConnectionState.ERROR
+                return
+            }
+            writeCharacteristic = service.getCharacteristic(TESLA_WRITE_CHAR_UUID)
+            indicateCharacteristic = service.getCharacteristic(TESLA_INDICATE_CHAR_UUID)
+
+            indicateCharacteristic?.let { indChar ->
+                gatt.setCharacteristicNotification(indChar, true)
+                val cccd = indChar.getDescriptor(CCCD_UUID)
+                if (cccd != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_INDICATION_VALUE)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        cccd.value = BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+                        @Suppress("DEPRECATION")
+                        gatt.writeDescriptor(cccd)
+                    }
+                }
+            }
+            _connectionState.value = BleConnectionState.CONNECTED
+            requestSessionInfo()
+        }
+
+        override fun onCharacteristicWrite(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int
+        ) {
+            isWriting = false
+            if (status == BluetoothGatt.GATT_SUCCESS && writeQueue.isNotEmpty()) {
+                drainWriteQueue(characteristic)
+            }
+        }
+
+        @Deprecated("Deprecated in API 33")
+        override fun onCharacteristicChanged(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic
+        ) {
+            @Suppress("DEPRECATION")
+            val bytes = characteristic.value ?: return
+            handleIncomingFragment(bytes)
+        }
+
+        override fun onCharacteristicChanged(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray
+        ) {
+            handleIncomingFragment(value)
+        }
+    }
+
+    private fun handleIncomingFragment(bytes: ByteArray) {
+        val fullMessage = reassembler.appendChunk(bytes) ?: return
+        runCatching {
+            val routable = UniversalMessageProto.RoutableMessage.parseFrom(fullMessage)
+            when (routable.payloadCase) {
+                UniversalMessageProto.RoutableMessage.PayloadCase.SESSION_INFO -> {
+                    handleSessionInfoResponse(routable)
+                }
+                UniversalMessageProto.RoutableMessage.PayloadCase.PROTOBUF_MESSAGE_AS_BYTES -> {
+                    handleVcsecResponse(routable.protobufMessageAsBytes.toByteArray())
+                }
+                else -> Unit
+            }
+        }.onFailure { err ->
+            _lastError.value = "Failed to decode vehicle BLE response: ${err.message}"
+        }
+    }
+
+    private fun handleSessionInfoResponse(routable: UniversalMessageProto.RoutableMessage) {
+        val rawSessionBytes = routable.sessionInfo.toByteArray()
+        val info = SignaturesProto.SessionInfo.parseFrom(rawSessionBytes)
+        val vehiclePubBytes = info.publicKey.toByteArray()
+        if (vehiclePubBytes.size != 65) return
+
+        val sharedX = keystoreManager.computeEcdhSharedSecretX(vehiclePubBytes)
+        val sessionKey = TeslaSessionCrypto.deriveSessionKey(sharedX)
+
+        if (activeVin.isNotBlank() && routable.hasSignatureData() && routable.signatureData.hasSessionInfoTag()) {
+            val validTag = TeslaSessionCrypto.verifySessionInfoTag(
+                sessionKey = sessionKey,
+                vin = activeVin,
+                challengeUuid = lastSessionChallenge,
+                rawSessionInfoBytes = rawSessionBytes,
+                receivedTag = routable.signatureData.sessionInfoTag.tag.toByteArray()
+            )
+            if (!validTag) {
+                _lastError.value = "SessionInfo HMAC verification failed (possible MITM or wrong VIN)"
+                return
+            }
+        }
+
+        activeSession = ActiveVehicleSession(
+            sessionKey = sessionKey,
+            epoch = info.epoch.toByteArray(),
+            counter = info.counter,
+            baseClockSeconds = info.clockTime,
+            establishedAtSystemMs = System.currentTimeMillis()
+        )
+    }
+
+    private fun handleVcsecResponse(vcsecBytes: ByteArray) {
+        val fromVcsec = VcsecProto.FromVCSECMessage.parseFrom(vcsecBytes)
+        when (fromVcsec.subMessageCase) {
+            VcsecProto.FromVCSECMessage.SubMessageCase.VEHICLESTATUS -> {
+                val status = fromVcsec.vehicleStatus
+                val locked = status.vehicleLockState == VcsecProto.VehicleLockState_E.VEHICLELOCKSTATE_LOCKED ||
+                    status.vehicleLockState == VcsecProto.VehicleLockState_E.VEHICLELOCKSTATE_INTERNAL_LOCKED
+                val closures = status.closureStatuses
+                _closureState.value = VehicleClosureState(
+                    locked = locked,
+                    rearTrunkOpen = closures.rearTrunk == VcsecProto.ClosureState_E.CLOSURESTATE_OPEN,
+                    frontTrunkOpen = closures.frontTrunk == VcsecProto.ClosureState_E.CLOSURESTATE_OPEN,
+                    chargePortOpen = closures.chargePort == VcsecProto.ClosureState_E.CLOSURESTATE_OPEN
+                )
+            }
+            VcsecProto.FromVCSECMessage.SubMessageCase.COMMANDSTATUS -> {
+                val cmdStatus = fromVcsec.commandStatus
+                if (cmdStatus.hasWhitelistOperationStatus()) {
+                    when (cmdStatus.whitelistOperationStatus.operationStatus) {
+                        VcsecProto.OperationStatus_E.OPERATIONSTATUS_OK -> {
+                            _enrollmentState.value = EnrollmentState.ENROLLED
+                        }
+                        VcsecProto.OperationStatus_E.OPERATIONSTATUS_WAIT -> {
+                            _enrollmentState.value = EnrollmentState.REQUEST_SENT_TAP_KEYCARD
+                        }
+                        VcsecProto.OperationStatus_E.OPERATIONSTATUS_ERROR -> {
+                            _enrollmentState.value = EnrollmentState.FAILED
+                            _lastError.value = "Whitelist error: ${cmdStatus.whitelistOperationStatus.whitelistOperationInformation}"
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+            VcsecProto.FromVCSECMessage.SubMessageCase.NOMINALERROR -> {
+                _lastError.value = "Vehicle error: ${fromVcsec.nominalError.genericError}"
+            }
+            else -> Unit
+        }
+    }
+
+    companion object {
+        private const val COMMAND_TTL_SECONDS = 15
+        val TESLA_BLE_SERVICE_UUID: UUID =
+            UUID.fromString("00000211-b2d1-43f0-9b88-960cebf8b91e")
+        val TESLA_WRITE_CHAR_UUID: UUID =
+            UUID.fromString("00000212-b2d1-43f0-9b88-960cebf8b91e")
+        val TESLA_INDICATE_CHAR_UUID: UUID =
+            UUID.fromString("00000213-b2d1-43f0-9b88-960cebf8b91e")
+        val CCCD_UUID: UUID =
+            UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+    }
+}
