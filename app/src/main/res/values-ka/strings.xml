@@ -61,15 +61,28 @@
     <string name="sleep_backoff_notice">ავტომობილს სძინავს — გამოკითხვა შენელებულია გაღვიძების გარეშე.</string>
     <string name="poll_now">სინქრონიზაცია</string>
 
-    <!-- პარამეტრები -->
-    <string name="settings_title">უსაფრთხოება და პარამეტრები</string>
+    <!-- პარამეტრები და WebShell -->
+    <string name="settings_title">უსაფრთხოება და TeslaMedia API</string>
     <string name="language_label">აპლიკაციის ენა</string>
-    <string name="provider_label">ტელემეტრიის პროვაიდერი</string>
-    <string name="api_token_label">Teslemetry / Tessie API ტოკენი</string>
-    <string name="vehicle_id_label">ავტომობილის ID / VIN</string>
-    <string name="firebase_url_label">Firebase RTDB მისამართი</string>
+    <string name="server_api_label">TeslaMedia სერვერის API</string>
+    <string name="server_proxy_note">Firebase RTDB და Teslemetry მუშაობს მხოლოდ სერვერზე (/api/me/hello და /api/tesla/data). აპი პირდაპირ არ უკავშირდება Firebase-ს და არ ინახავს Teslemetry ტოკენს.</string>
+    <string name="google_session_connected">Google Bearer სესია: აქტიურია (დაშიფრული)</string>
+    <string name="google_session_missing">Google Bearer სესია: არ არის შესული</string>
+    <string name="google_sign_in_button">Google-ით შესვლა</string>
+    <string name="google_token_label">Google Access ტოკენი (არასავალდებულო)</string>
+    <string name="share_location_web_title">მდებარეობის გაზიარება TeslaMedia-სთან (წინა ფონზე)</string>
+    <string name="share_location_web_desc">არასავალდებულოა (ნაგულისხმევად გამორთულია). მდებარეობა გადაეცემა teslamedia.onrender.com-ს მხოლოდ აპის გახსნისას, ფონური თვალთვალის გარეშე.</string>
+    <string name="clear_cache_button">WebView ქეშის გასუფთავება</string>
+    <string name="cache_cleared_notice">ქეში გასუფთავდა.</string>
+    <string name="app_version_label">აპის ვერსია: %1$s</string>
+    <string name="vehicle_id_label">ავტომობილის ID (არასავალდებულო)</string>
     <string name="save_settings">დაშიფრულად შენახვა</string>
     <string name="sign_out">გასვლა და მონაცემების წაშლა</string>
     <string name="service_notification_title">TeslaKey BLE სერვისი აქტიურია</string>
-    <string name="service_notification_text">დაკავშირებული მოწყობილობის და ტელემეტრიის მონიტორი</string>
+    <string name="service_notification_text">დაკავშირებული მოწყობილობის და TeslaMedia-ს მონიტორი</string>
+    <string name="push_channel_name">TeslaMedia შეტყობინებები</string>
+    <string name="webshell_loading">TeslaMedia იტვირთება…</string>
+    <string name="webshell_offline_title">კავშირი ვერ დამყარდა</string>
+    <string name="webshell_offline_desc">შეამოწმეთ ინტერნეტი და სცადეთ ხელახლა.</string>
+    <string name="webshell_retry">ხელახლა ცდა</string>
 </resources>

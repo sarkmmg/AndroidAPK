@@ -64,6 +64,7 @@ fun TeslaKeyApp(
     isVehicleAsleep: Boolean,
     isSyncingTelemetry: Boolean,
     telemetryError: String?,
+    authError: String?,
     onVinChange: (String) -> Unit,
     onRequestPermissions: () -> Unit,
     onOpenAppSettings: () -> Unit,
@@ -82,6 +83,9 @@ fun TeslaKeyApp(
     onTogglePassivePhoneKey: (Boolean) -> Unit,
     onSyncTelemetryNow: () -> Unit,
     onSaveConfig: (BridgeConfig) -> Unit,
+    onGoogleSignIn: () -> Unit,
+    onClearWebCache: () -> Unit,
+    onGoogleAuthTokenSynced: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
     Scaffold(
@@ -193,11 +197,20 @@ fun TeslaKeyApp(
                     errorMessage = telemetryError,
                     onSyncNow = onSyncTelemetryNow
                 )
-                TeslaKeyDestination.WEBSHELL -> WebShellScreen(targetUrl = webShellUrl)
+                TeslaKeyDestination.WEBSHELL -> WebShellScreen(
+                    targetUrl = webShellUrl,
+                    googleSession = config.toGoogleSession(),
+                    shareLocationWithWebShell = config.shareLocationWithWebShell,
+                    onGoogleSignInClick = onGoogleSignIn,
+                    onGoogleAuthTokenSynced = onGoogleAuthTokenSynced
+                )
                 TeslaKeyDestination.SETTINGS -> SettingsScreen(
                     config = config,
                     currentLanguage = currentLanguage,
+                    authError = authError,
                     onChangeLanguage = onChangeLanguage,
+                    onGoogleSignIn = onGoogleSignIn,
+                    onClearWebCache = onClearWebCache,
                     onSaveConfig = onSaveConfig,
                     onSignOut = onSignOut
                 )

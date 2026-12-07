@@ -10,6 +10,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import android.webkit.WebView
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
@@ -22,6 +25,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import com.teslakey.companion.auth.GoogleAuthManager
 import com.teslakey.companion.ble.TeslaBleClient
 import com.teslakey.companion.ble.TeslaBleForegroundService
 import com.teslakey.companion.ble.TeslaKeystoreManager
@@ -29,6 +33,7 @@ import com.teslakey.companion.data.BridgeConfig
 import com.teslakey.companion.data.LocaleHelper
 import com.teslakey.companion.data.SecurePrefsRepository
 import com.teslakey.companion.proto.VcsecProto
+import com.teslakey.companion.push.TeslaMediaMessagingService
 import com.teslakey.companion.telemetry.FirebaseTelemetryPayload
 import com.teslakey.companion.telemetry.TelemetryBridgeRepository
 import com.teslakey.companion.ui.TeslaKeyApp
@@ -42,6 +47,7 @@ class MainActivity : FragmentActivity() {
     private lateinit var keystoreManager: TeslaKeystoreManager
     private lateinit var bleClient: TeslaBleClient
     private val telemetryRepository = TelemetryBridgeRepository()
+    private val googleAuthManager = GoogleAuthManager()
 
     private var activeDestination by mutableStateOf(TeslaKeyDestination.KEY)
     private var webShellUrl by mutableStateOf(BASE_TESLAMEDIA_URL)
@@ -53,6 +59,7 @@ class MainActivity : FragmentActivity() {
     private var isAsleep by mutableStateOf(false)
     private var isSyncing by mutableStateOf(false)
     private var telemetryError by mutableStateOf<String?>(null)
+    private var authError by mutableStateOf<String?>(null)
     private var currentLanguage by mutableStateOf(LocaleHelper.LANG_KA)
 
     override fun attachBaseContext(newBase: Context) {
@@ -73,6 +80,17 @@ class MainActivity : FragmentActivity() {
         isBluetoothEnabled = bleClient.isBluetoothEnabled()
     }
 
+    private val googleAuthResolutionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { activityResult ->
+        val authResult = googleAuthManager.extractResultFromIntent(this, activityResult.data)
+        if (authResult != null) {
+            completeGoogleAuthResult(authResult)
+        } else {
+            authError = "Google sign-in was cancelled or failed."
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         currentLanguage = LocaleHelper.getLanguage(this)
@@ -88,7 +106,14 @@ class MainActivity : FragmentActivity() {
         isBluetoothEnabled = bleClient.isBluetoothEnabled()
         isLocationEnabled = checkLocationServicesEnabled()
 
-        handleShareIntent(intent)
+        TeslaMediaMessagingService.registerTokenSafely(applicationContext)
+        handleIncomingIntent(intent)
+
+        if (savedInstanceState == null && !hasPermissions) {
+            runCatching {
+                permissionLauncher.launch(allRequestedPermissions())
+            }
+        }
 
         setContent {
             val connectionState by bleClient.connectionState.collectAsState()
@@ -129,6 +154,7 @@ class MainActivity : FragmentActivity() {
                     isVehicleAsleep = isAsleep,
                     isSyncingTelemetry = isSyncing,
                     telemetryError = telemetryError,
+                    authError = authError,
                     onVinChange = { updatedVin ->
                         bridgeConfig = bridgeConfig.copy(vin = updatedVin)
                         bleClient.setActiveVin(updatedVin)
@@ -192,13 +218,23 @@ class MainActivity : FragmentActivity() {
                         bleClient.setActiveVin(updated.vin)
                         prefsRepository.saveBridgeConfig(updated)
                     },
+                    onGoogleSignIn = { triggerGoogleSignIn() },
+                    onClearWebCache = { clearWebShellCache() },
+                    onGoogleAuthTokenSynced = { token ->
+                        if (token.isNotBlank() && token != bridgeConfig.googleAccessToken) {
+                            bridgeConfig = bridgeConfig.copy(googleAccessToken = token)
+                            prefsRepository.saveGoogleAccessToken(token)
+                        }
+                    },
                     onSignOut = {
                         bleClient.disconnect()
                         runCatching { stopService(Intent(this, TeslaBleForegroundService::class.java)) }
                         keystoreManager.deleteKeyPair()
                         prefsRepository.clearAll()
+                        clearWebShellCache()
                         bridgeConfig = BridgeConfig()
                         latestTelemetry = null
+                        authError = null
                     }
                 )
             }
@@ -213,26 +249,95 @@ class MainActivity : FragmentActivity() {
         if (hasPermissions && bridgeConfig.passivePhoneKeyEnabled) {
             startConnectedDeviceServiceSafely()
         }
+        val existingSession = bridgeConfig.toGoogleSession()
+        if (bridgeConfig.googleTokenExpiresAt > 0L && existingSession != null && existingSession.isNearExpiry()) {
+            triggerGoogleSignIn(silentOnly = true)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleShareIntent(intent)
+        handleIncomingIntent(intent)
     }
 
-    private fun handleShareIntent(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
-        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
-        val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
-        val detectedUrl = Regex("https?://\\S+").find(sharedText)?.value
+    private fun triggerGoogleSignIn(silentOnly: Boolean = false) {
+        authError = null
+        googleAuthManager.requestAuthorization(
+            activity = this,
+            resolutionLauncher = if (silentOnly) null else googleAuthResolutionLauncher,
+            onAuthorized = { result -> completeGoogleAuthResult(result) },
+            onError = { err ->
+                if (!silentOnly) {
+                    authError = err
+                }
+            }
+        )
+    }
 
-        val uriBuilder = Uri.parse(BASE_TESLAMEDIA_URL).buildUpon()
-        if (!subject.isNullOrBlank()) uriBuilder.appendQueryParameter("title", subject)
-        uriBuilder.appendQueryParameter("text", sharedText)
-        if (!detectedUrl.isNullOrBlank()) uriBuilder.appendQueryParameter("url", detectedUrl)
+    private fun completeGoogleAuthResult(result: com.google.android.gms.auth.api.identity.AuthorizationResult) {
+        lifecycleScope.launch {
+            val session = googleAuthManager.completeSessionFromResult(result)
+            if (session != null) {
+                authError = null
+                prefsRepository.saveGoogleAuthSession(session)
+                bridgeConfig = bridgeConfig.copy(
+                    googleAccessToken = session.accessToken,
+                    googleTokenExpiresAt = session.expiresAt,
+                    googleUserName = session.user.name,
+                    googleUserEmail = session.user.email,
+                    googleUserPicture = session.user.picture
+                )
+            } else {
+                authError = "Failed to extract Google access token."
+            }
+        }
+    }
 
-        webShellUrl = uriBuilder.build().toString()
-        activeDestination = TeslaKeyDestination.WEBSHELL
+    private fun clearWebShellCache() {
+        runCatching {
+            WebView(this).clearCache(true)
+            WebStorage.getInstance().deleteAllData()
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+        }
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.action == Intent.ACTION_VIEW) {
+            val dataUri = intent.data ?: return
+            if (dataUri.scheme == "https" && dataUri.host == "teslamedia.onrender.com") {
+                webShellUrl = dataUri.toString()
+                activeDestination = TeslaKeyDestination.WEBSHELL
+                return
+            }
+            if (dataUri.scheme == "teslamedia") {
+                val hostPart = dataUri.host.orEmpty()
+                val pathPart = dataUri.encodedPath.orEmpty()
+                val queryPart = dataUri.encodedQuery?.let { "?$it" }.orEmpty()
+                val normalizedPath = buildString {
+                    if (hostPart.isNotEmpty()) append('/').append(hostPart)
+                    append(pathPart)
+                }.ifEmpty { "/" }
+                webShellUrl = "$BASE_TESLAMEDIA_URL$normalizedPath$queryPart"
+                activeDestination = TeslaKeyDestination.WEBSHELL
+                return
+            }
+        }
+
+        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+            val detectedUrl = Regex("https?://\\S+").find(sharedText)?.value
+
+            val uriBuilder = Uri.parse(BASE_TESLAMEDIA_URL).buildUpon()
+            if (!subject.isNullOrBlank()) uriBuilder.appendQueryParameter("title", subject)
+            uriBuilder.appendQueryParameter("text", sharedText)
+            if (!detectedUrl.isNullOrBlank()) uriBuilder.appendQueryParameter("url", detectedUrl)
+
+            webShellUrl = uriBuilder.build().toString()
+            activeDestination = TeslaKeyDestination.WEBSHELL
+        }
     }
 
     private fun executeProtectedCommand(onSuccess: () -> Unit) {

@@ -7,16 +7,12 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlin.math.roundToInt
 
 /**
- * Maps raw Teslemetry / Tessie vehicle_data JSON into the exact Firebase RTDB telemetry payload.
- * Conversions enforced:
- * - rangeKm: miles -> km (* 1.60934)
- * - odometerKm: miles -> km (* 1.60934)
- * - temperatures: Celsius (rounded Int)
- * - tires: bar (2 decimals; converts PSI -> bar if source value > 10.0)
- * - updatedAt: epoch milliseconds
+ * Maps TeslaMedia /api/tesla/data JSON (either normalized payload or wrapped Teslemetry response)
+ * into [FirebaseTelemetryPayload].
  */
 object TelemetryMapper {
 
@@ -27,9 +23,12 @@ object TelemetryMapper {
     fun isVehicleAsleep(rawJson: String): Boolean {
         val root = runCatching { jsonParser.parseToJsonElement(rawJson).jsonObject }.getOrNull()
             ?: return false
-        val container = root["response"]?.jsonObject ?: root
-        val state = container["state"]?.jsonPrimitive?.content?.lowercase() ?: return false
-        return state == "asleep" || state == "offline"
+        val container = root["response"]?.jsonObject
+            ?: root["data"]?.jsonObject
+            ?: root
+        val state = container["state"]?.jsonPrimitive?.content?.lowercase()
+        val asleepFlag = container["asleep"]?.jsonPrimitive?.booleanOrNull == true
+        return asleepFlag || state == "asleep" || state == "offline" || state == "sleeping"
     }
 
     fun mapToFirebasePayload(
@@ -37,11 +36,43 @@ object TelemetryMapper {
         nowEpochMs: Long = System.currentTimeMillis()
     ): FirebaseTelemetryPayload {
         val root = jsonParser.parseToJsonElement(rawJson).jsonObject
-        val vehicle = root["response"]?.jsonObject ?: root
+        val container = root["response"]?.jsonObject
+            ?: root["data"]?.jsonObject
+            ?: root["telemetry"]?.jsonObject
+            ?: root
 
-        val chargeState = vehicle["charge_state"]?.jsonObject ?: JsonObject(emptyMap())
-        val vehicleState = vehicle["vehicle_state"]?.jsonObject ?: JsonObject(emptyMap())
-        val climateState = vehicle["climate_state"]?.jsonObject ?: JsonObject(emptyMap())
+        // Support already-normalized server payload when charge_state is absent
+        if (container["charge_state"] == null && container["battery"] != null) {
+            val chargingObj = container["charging"]?.jsonObject ?: JsonObject(emptyMap())
+            val tiresObj = container["tires"]?.jsonObject ?: JsonObject(emptyMap())
+            return FirebaseTelemetryPayload(
+                battery = container["battery"]?.jsonPrimitive?.intOrNull ?: 0,
+                rangeKm = container["rangeKm"]?.jsonPrimitive?.intOrNull ?: 0,
+                odometerKm = container["odometerKm"]?.jsonPrimitive?.intOrNull ?: 0,
+                charging = ChargingTelemetry(
+                    state = chargingObj["state"]?.jsonPrimitive?.content ?: "Disconnected",
+                    powerKw = chargingObj["powerKw"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                    minutesToFull = chargingObj["minutesToFull"]?.jsonPrimitive?.intOrNull ?: 0,
+                    limit = chargingObj["limit"]?.jsonPrimitive?.intOrNull ?: 80
+                ),
+                insideTemp = container["insideTemp"]?.jsonPrimitive?.intOrNull ?: 0,
+                outsideTemp = container["outsideTemp"]?.jsonPrimitive?.intOrNull ?: 0,
+                locked = container["locked"]?.jsonPrimitive?.booleanOrNull ?: true,
+                sentry = container["sentry"]?.jsonPrimitive?.booleanOrNull ?: false,
+                tires = TirePressuresBar(
+                    fl = normalizeBar(tiresObj["fl"]?.jsonPrimitive?.doubleOrNull ?: 0.0),
+                    fr = normalizeBar(tiresObj["fr"]?.jsonPrimitive?.doubleOrNull ?: 0.0),
+                    rl = normalizeBar(tiresObj["rl"]?.jsonPrimitive?.doubleOrNull ?: 0.0),
+                    rr = normalizeBar(tiresObj["rr"]?.jsonPrimitive?.doubleOrNull ?: 0.0)
+                ),
+                software = container["software"]?.jsonPrimitive?.content ?: "unknown",
+                updatedAt = container["updatedAt"]?.jsonPrimitive?.longOrNull ?: nowEpochMs
+            )
+        }
+
+        val chargeState = container["charge_state"]?.jsonObject ?: JsonObject(emptyMap())
+        val vehicleState = container["vehicle_state"]?.jsonObject ?: JsonObject(emptyMap())
+        val climateState = container["climate_state"]?.jsonObject ?: JsonObject(emptyMap())
 
         val battery = chargeState["battery_level"]?.jsonPrimitive?.intOrNull ?: 0
         val rangeMiles = chargeState["battery_range"]?.jsonPrimitive?.doubleOrNull ?: 0.0

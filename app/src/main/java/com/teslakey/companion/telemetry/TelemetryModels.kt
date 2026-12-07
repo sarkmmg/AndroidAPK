@@ -2,11 +2,6 @@ package com.teslakey.companion.telemetry
 
 import kotlinx.serialization.Serializable
 
-enum class TelemetryProvider {
-    TESLEMETRY,
-    TESSIE
-}
-
 @Serializable
 data class ChargingTelemetry(
     val state: String,
@@ -24,8 +19,9 @@ data class TirePressuresBar(
 )
 
 /**
- * Exact Firebase Realtime Database JSON shape expected by TeslaMedia at:
- * PUT {databaseUrl}/telemetry.json
+ * Vehicle telemetry snapshot fetched exclusively from TeslaMedia backend API
+ * (GET https://teslamedia.onrender.com/api/tesla/data).
+ * The mobile app never connects directly to Firebase RTDB or stores Teslemetry tokens.
  */
 @Serializable
 data class FirebaseTelemetryPayload(

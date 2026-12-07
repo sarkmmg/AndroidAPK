@@ -61,15 +61,28 @@
     <string name="sleep_backoff_notice">Vehicle asleep — polling backed off without waking car.</string>
     <string name="poll_now">Sync Now</string>
 
-    <!-- Settings -->
-    <string name="settings_title">Security &amp; Bridge Settings</string>
+    <!-- Settings & WebShell -->
+    <string name="settings_title">Security &amp; TeslaMedia API</string>
     <string name="language_label">App Language</string>
-    <string name="provider_label">Telemetry Provider</string>
-    <string name="api_token_label">Teslemetry / Tessie API Token</string>
-    <string name="vehicle_id_label">Vehicle ID / VIN</string>
-    <string name="firebase_url_label">Firebase RTDB URL</string>
+    <string name="server_api_label">TeslaMedia Backend API</string>
+    <string name="server_proxy_note">Firebase RTDB and Teslemetry run strictly server-side via /api/me/hello and /api/tesla/data. No direct Firebase access or local Teslemetry token is used.</string>
+    <string name="google_session_connected">Google Bearer Session: Active (Encrypted)</string>
+    <string name="google_session_missing">Google Bearer Session: Not signed in</string>
+    <string name="google_sign_in_button">Sign in with Google</string>
+    <string name="google_token_label">Google Access Token (optional override)</string>
+    <string name="share_location_web_title">Share Foreground Location with TeslaMedia</string>
+    <string name="share_location_web_desc">Optional (off by default). Only shares location with teslamedia.onrender.com while the app is open on screen. No background tracking.</string>
+    <string name="clear_cache_button">Clear WebView Cache</string>
+    <string name="cache_cleared_notice">WebView cache cleared.</string>
+    <string name="app_version_label">App Version: %1$s</string>
+    <string name="vehicle_id_label">Vehicle ID (optional)</string>
     <string name="save_settings">Save Encrypted</string>
     <string name="sign_out">Sign Out &amp; Wipe Data</string>
     <string name="service_notification_title">TeslaKey BLE Service Active</string>
-    <string name="service_notification_text">Connected device monitor &amp; telemetry bridge</string>
+    <string name="service_notification_text">Connected device monitor &amp; TeslaMedia bridge</string>
+    <string name="push_channel_name">TeslaMedia Notifications</string>
+    <string name="webshell_loading">Loading TeslaMedia…</string>
+    <string name="webshell_offline_title">Unable to reach TeslaMedia</string>
+    <string name="webshell_offline_desc">Check your internet connection and try again.</string>
+    <string name="webshell_retry">Retry</string>
 </resources>
