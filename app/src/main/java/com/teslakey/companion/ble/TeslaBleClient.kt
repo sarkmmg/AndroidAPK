@@ -126,6 +126,24 @@ class TeslaBleClient(
     private var nearSamplesCount = 0
     private var farSamplesCount = 0
     private var lastAutoCommandAtMs = 0L
+    private var enrollmentVerifyAttempts = 0
+
+    private val enrollmentVerifyRunnable = object : Runnable {
+        override fun run() {
+            if (_connectionState.value != BleConnectionState.CONNECTED ||
+                _enrollmentState.value != EnrollmentState.REQUEST_SENT_TAP_KEYCARD ||
+                _sessionReady.value
+            ) {
+                return
+            }
+            if (enrollmentVerifyAttempts >= MAX_ENROLLMENT_VERIFY_ATTEMPTS) {
+                return
+            }
+            enrollmentVerifyAttempts += 1
+            requestSessionInfo()
+            mainHandler.postDelayed(this, ENROLLMENT_VERIFY_INTERVAL_MS)
+        }
+    }
 
     private val rssiPollRunnable = object : Runnable {
         @SuppressLint("MissingPermission")
@@ -309,7 +327,6 @@ class TeslaBleClient(
         lastSessionChallenge = ByteArray(16).also { secureRandom.nextBytes(it) }
         val req = UniversalMessageProto.SessionInfoRequest.newBuilder()
             .setPublicKey(ByteString.copyFrom(publicKeyBytes))
-            .setChallenge(ByteString.copyFrom(lastSessionChallenge))
             .build()
 
         val routable = UniversalMessageProto.RoutableMessage.newBuilder()
@@ -327,17 +344,19 @@ class TeslaBleClient(
             .setUuid(ByteString.copyFrom(lastSessionChallenge))
             .build()
 
-        return enqueueRoutableFrame(routable.toByteArray())
+        return enqueueBleFrame(routable.toByteArray())
     }
 
     /**
      * Initiates key enrollment: generates EC P-256 key in Android Keystore (StrongBox if supported)
-     * and transmits VCSEC WhitelistOperation (addKeyToWhitelistAndAddPermissions, ROLE_OWNER,
-     * KEY_FORM_FACTOR_ANDROID_DEVICE) signed with SIGNATURE_TYPE_PRESENT_KEY
-     * (approved by tapping NFC key card on center console).
+     * and transmits VCSEC ToVCSECMessage(SignedMessage(SIGNATURE_TYPE_PRESENT_KEY,
+     * UnsignedMessage(WhitelistOperation))) directly over BLE (unwrapped, per vehicle-command
+     * SendAddKeyRequestWithRole). Approved by tapping NFC key card on center console.
      */
     fun sendAddKeyToWhitelist(): Boolean {
         _lastError.value = null
+        mainHandler.removeCallbacks(enrollmentVerifyRunnable)
+        enrollmentVerifyAttempts = 0
         val publicKeyBytes = keystoreManager.getOrCreatePublicKeyBytes()
         val whitelistOp = VcsecProto.WhitelistOperation.newBuilder()
             .setAddKeyToWhitelistAndAddPermissions(
@@ -370,8 +389,10 @@ class TeslaBleClient(
             )
             .build()
 
-        val sent = sendUnsignedOrPresentKeyVcsec(vcsecMsg.toByteArray())
+        // Send ToVCSECMessage directly over BLE (NOT wrapped in RoutableMessage)
+        val sent = enqueueBleFrame(vcsecMsg.toByteArray())
         _enrollmentState.value = if (sent) {
+            mainHandler.postDelayed(enrollmentVerifyRunnable, ENROLLMENT_VERIFY_INTERVAL_MS)
             EnrollmentState.REQUEST_SENT_TAP_KEYCARD
         } else {
             EnrollmentState.FAILED
@@ -416,24 +437,8 @@ class TeslaBleClient(
         return sendAuthenticatedVcsecCommand(unsigned.toByteArray())
     }
 
-    private fun sendUnsignedOrPresentKeyVcsec(vcsecBytes: ByteArray): Boolean {
-        val messageUuid = ByteArray(16).also { secureRandom.nextBytes(it) }
-        val routable = UniversalMessageProto.RoutableMessage.newBuilder()
-            .setToDestination(
-                UniversalMessageProto.Destination.newBuilder()
-                    .setDomain(UniversalMessageProto.Domain.DOMAIN_VEHICLE_SECURITY)
-                    .build()
-            )
-            .setFromDestination(
-                UniversalMessageProto.Destination.newBuilder()
-                    .setRoutingAddress(ByteString.copyFrom(clientRoutingAddress))
-                    .build()
-            )
-            .setProtobufMessageAsBytes(ByteString.copyFrom(vcsecBytes))
-            .setUuid(ByteString.copyFrom(messageUuid))
-            .build()
-        return enqueueRoutableFrame(routable.toByteArray())
-    }
+    // Removed unused sendUnsignedOrPresentKeyVcsec: add-key uses direct ToVCSECMessage,
+    // while RKE/closure/info commands use sendAuthenticatedVcsecCommand.
 
     private fun sendAuthenticatedVcsecCommand(vcsecBytes: ByteArray): Boolean {
         val session = activeSession
@@ -492,15 +497,15 @@ class TeslaBleClient(
             .setUuid(ByteString.copyFrom(messageUuid))
             .build()
 
-        return enqueueRoutableFrame(routable.toByteArray())
+        return enqueueBleFrame(routable.toByteArray())
     }
 
-    private fun enqueueRoutableFrame(routableBytes: ByteArray): Boolean {
+    private fun enqueueBleFrame(payloadBytes: ByteArray): Boolean {
         val char = writeCharacteristic ?: run {
             _lastError.value = "Tesla BLE write characteristic not ready yet"
             return false
         }
-        val framed = TeslaBleFrameCodec.encodeFrame(routableBytes)
+        val framed = TeslaBleFrameCodec.encodeFrame(payloadBytes)
         val chunks = TeslaBleFrameCodec.fragmentForMtu(framed, negotiatedMtu)
         chunks.forEach { writeQueue.addLast(it) }
         return drainWriteQueue(char)
@@ -664,6 +669,9 @@ class TeslaBleClient(
             status: Int
         ) {
             if (descriptor.uuid == CCCD_UUID) {
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    _lastError.value = "BLE indication subscribe failed (status $status)"
+                }
                 _connectionState.value = BleConnectionState.CONNECTED
                 mainHandler.postDelayed({
                     requestSessionInfo()
@@ -837,7 +845,11 @@ class TeslaBleClient(
             establishedAtSystemMs = System.currentTimeMillis()
         )
         if (info.status == SignaturesProto.Session_Info_Status.SESSION_INFO_STATUS_OK) {
+            mainHandler.removeCallbacks(enrollmentVerifyRunnable)
             _sessionReady.value = true
+            if (_enrollmentState.value == EnrollmentState.REQUEST_SENT_TAP_KEYCARD) {
+                _enrollmentState.value = EnrollmentState.ENROLLED
+            }
             mainHandler.postDelayed({ requestVehicleStatus() }, 120L)
         } else {
             _sessionReady.value = false
@@ -895,6 +907,8 @@ class TeslaBleClient(
         private const val COMMAND_TTL_SECONDS = 15
         private const val MAX_WRITE_RETRIES = 8
         private const val WRITE_RETRY_DELAY_MS = 160L
+        private const val ENROLLMENT_VERIFY_INTERVAL_MS = 5000L
+        private const val MAX_ENROLLMENT_VERIFY_ATTEMPTS = 12
         private const val RSSI_POLL_INTERVAL_MS = 1800L
         private const val APPROACH_RSSI_THRESHOLD = -66
         private const val WALK_AWAY_RSSI_THRESHOLD = -84

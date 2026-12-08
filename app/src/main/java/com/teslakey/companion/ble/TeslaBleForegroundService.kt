@@ -85,7 +85,7 @@ class TeslaBleForegroundService : Service() {
         telemetryLoopJob = serviceScope.launch {
             while (isActive) {
                 val config = prefs.loadBridgeConfig()
-                if (config.apiToken.isNotBlank() && config.vehicleId.isNotBlank()) {
+                if (config.googleAccessToken.isNotBlank()) {
                     val result = repository.pollAndForward(config)
                     // Back off up to 10 minutes when asleep; NEVER wake the car.
                     currentIntervalMs = if (result.isAsleep) {
