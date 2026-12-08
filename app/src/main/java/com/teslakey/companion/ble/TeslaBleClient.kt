@@ -127,6 +127,17 @@ class TeslaBleClient(
     private var farSamplesCount = 0
     private var lastAutoCommandAtMs = 0L
     private var enrollmentVerifyAttempts = 0
+    private var pendingAutoEnrollAfterConnect = false
+
+    private val writeWatchdogRunnable = Runnable {
+        if (isWriting) {
+            isWriting = false
+            val char = writeCharacteristic
+            if (char != null && writeQueue.isNotEmpty() && _connectionState.value == BleConnectionState.CONNECTED) {
+                drainWriteQueue(char)
+            }
+        }
+    }
 
     private val enrollmentVerifyRunnable = object : Runnable {
         override fun run() {
@@ -152,7 +163,7 @@ class TeslaBleClient(
                 return
             }
             val gatt = activeGatt
-            if (gatt != null && !isWriting) {
+            if (gatt != null && !isWriting && writeQueue.isEmpty()) {
                 runCatching { gatt.readRemoteRssi() }
             }
             mainHandler.postDelayed(this, RSSI_POLL_INTERVAL_MS)
@@ -263,7 +274,7 @@ class TeslaBleClient(
     }
 
     @SuppressLint("MissingPermission")
-    fun connectByMac(macAddress: String, vin: String = activeVin) {
+    fun connectByMac(macAddress: String, vin: String = activeVin, autoEnroll: Boolean = false) {
         val normalized = macAddress.trim().uppercase()
         if (!BluetoothAdapter.checkBluetoothAddress(normalized)) {
             _lastError.value = "Invalid BLE MAC address (expected format 04:EE:03:EF:95:2C)"
@@ -274,25 +285,37 @@ class TeslaBleClient(
             _lastError.value = "Bluetooth adapter unavailable"
             return
         }
-        connect(remoteDevice, vin)
+        connect(remoteDevice, vin, autoEnroll)
     }
 
     @SuppressLint("MissingPermission")
-    fun connect(device: BluetoothDevice, vin: String = activeVin) {
+    fun connect(device: BluetoothDevice, vin: String = activeVin, autoEnroll: Boolean = false) {
         if (vin.isNotBlank()) setActiveVin(vin)
         stopScan()
+        stopRssiPolling()
+        mainHandler.removeCallbacksAndMessages(null)
+        runCatching {
+            activeGatt?.disconnect()
+            activeGatt?.close()
+        }
+        activeGatt = null
+        writeCharacteristic = null
+        indicateCharacteristic = null
         activeSession = null
         _sessionReady.value = false
+        _enrollmentState.value = EnrollmentState.IDLE
+        pendingAutoEnrollAfterConnect = autoEnroll
         writeQueue.clear()
         isWriting = false
+        negotiatedMtu = 23
         reassembler.reset()
         clientRoutingAddress = ByteArray(16).also { secureRandom.nextBytes(it) }
         _connectionState.value = BleConnectionState.CONNECTING
         _lastError.value = null
         runCatching {
-            activeGatt?.close()
             activeGatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
         }.onFailure { err ->
+            pendingAutoEnrollAfterConnect = false
             _lastError.value = "BLE connect failed: ${err.message}"
             _connectionState.value = BleConnectionState.ERROR
         }
@@ -311,11 +334,20 @@ class TeslaBleClient(
         indicateCharacteristic = null
         writeQueue.clear()
         isWriting = false
+        pendingAutoEnrollAfterConnect = false
+        negotiatedMtu = 23
+        reassembler.reset()
         activeSession = null
         _sessionReady.value = false
+        _enrollmentState.value = EnrollmentState.IDLE
         _currentRssi.value = null
         _proximityStatus.value = null
         _connectionState.value = BleConnectionState.DISCONNECTED
+    }
+
+    fun refreshSession(): Boolean {
+        _lastError.value = null
+        return requestSessionInfo()
     }
 
     /**
@@ -537,10 +569,13 @@ class TeslaBleClient(
         }
 
         if (statusCode == 0) {
+            mainHandler.removeCallbacks(writeWatchdogRunnable)
+            mainHandler.postDelayed(writeWatchdogRunnable, WRITE_WATCHDOG_MS)
             return true
         }
 
         isWriting = false
+        mainHandler.removeCallbacks(writeWatchdogRunnable)
         if (retryCount < MAX_WRITE_RETRIES) {
             writeQueue.addFirst(nextChunk)
             mainHandler.postDelayed({ drainWriteQueue(characteristic, retryCount + 1) }, WRITE_RETRY_DELAY_MS)
@@ -588,79 +623,124 @@ class TeslaBleClient(
     private val gattCallback = object : BluetoothGattCallback() {
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-            if (newState == BluetoothProfile.STATE_CONNECTED) {
-                mainHandler.postDelayed({ runCatching { gatt.requestMtu(512) } }, 120L)
-            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                stopRssiPolling()
-                _connectionState.value = BleConnectionState.DISCONNECTED
-                writeQueue.clear()
-                isWriting = false
-                activeSession = null
-                _sessionReady.value = false
-                _currentRssi.value = null
-                runCatching { gatt.close() }
-                if (activeGatt == gatt) activeGatt = null
-                if (status != BluetoothGatt.GATT_SUCCESS && _lastError.value == null) {
-                    _lastError.value = "BLE disconnected (status $status)"
+            mainHandler.post {
+                if (gatt != activeGatt) {
+                    if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                        runCatching { gatt.close() }
+                    }
+                    return@post
+                }
+                if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    mainHandler.postDelayed({
+                        if (gatt != activeGatt) return@postDelayed
+                        runCatching { gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) }
+                        val mtuRequested = runCatching { gatt.requestMtu(512) }.getOrElse { false }
+                        if (!mtuRequested) {
+                            runCatching { gatt.discoverServices() }
+                        }
+                    }, 120L)
+                } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    stopRssiPolling()
+                    mainHandler.removeCallbacks(writeWatchdogRunnable)
+                    mainHandler.removeCallbacks(enrollmentVerifyRunnable)
+                    _connectionState.value = BleConnectionState.DISCONNECTED
+                    writeQueue.clear()
+                    isWriting = false
+                    negotiatedMtu = 23
+                    reassembler.reset()
+                    activeSession = null
+                    _sessionReady.value = false
+                    _currentRssi.value = null
+                    writeCharacteristic = null
+                    indicateCharacteristic = null
+                    runCatching { gatt.close() }
+                    activeGatt = null
+                    if (status != BluetoothGatt.GATT_SUCCESS && _lastError.value == null) {
+                        _lastError.value = "BLE disconnected (status $status)"
+                    }
                 }
             }
         }
 
         @SuppressLint("MissingPermission")
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
-            if (status == BluetoothGatt.GATT_SUCCESS) {
-                negotiatedMtu = mtu
+            mainHandler.post {
+                if (gatt != activeGatt) return@post
+                if (status == BluetoothGatt.GATT_SUCCESS) {
+                    negotiatedMtu = mtu
+                }
+                mainHandler.postDelayed({
+                    if (gatt != activeGatt) return@postDelayed
+                    runCatching { gatt.discoverServices() }
+                }, 100L)
             }
-            mainHandler.postDelayed({ runCatching { gatt.discoverServices() } }, 100L)
         }
 
         @SuppressLint("MissingPermission")
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-            if (status != BluetoothGatt.GATT_SUCCESS) {
-                _lastError.value = "GATT service discovery failed ($status)"
-                _connectionState.value = BleConnectionState.ERROR
-                return
-            }
-            val service = gatt.getService(TESLA_BLE_SERVICE_UUID)
-            if (service == null) {
-                _lastError.value = "Tesla BLE service 00000211 not found"
-                _connectionState.value = BleConnectionState.ERROR
-                return
-            }
-            writeCharacteristic = service.getCharacteristic(TESLA_WRITE_CHAR_UUID)
-            indicateCharacteristic = service.getCharacteristic(TESLA_INDICATE_CHAR_UUID)
-
-            val indChar = indicateCharacteristic
-            val cccd = indChar?.getDescriptor(CCCD_UUID)
-            if (indChar != null && cccd != null) {
-                runCatching { gatt.setCharacteristicNotification(indChar, true) }
-                val cccdValue = if ((indChar.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0) {
-                    BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
-                } else {
-                    BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            mainHandler.post {
+                if (gatt != activeGatt) return@post
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    _lastError.value = "GATT service discovery failed ($status)"
+                    _connectionState.value = BleConnectionState.ERROR
+                    return@post
                 }
-                val startedDescriptorWrite = runCatching {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        gatt.writeDescriptor(cccd, cccdValue) == BluetoothStatusCodes.SUCCESS
+                val service = gatt.getService(TESLA_BLE_SERVICE_UUID)
+                if (service == null) {
+                    _lastError.value = "Tesla BLE service 00000211 not found"
+                    _connectionState.value = BleConnectionState.ERROR
+                    return@post
+                }
+                writeCharacteristic = service.getCharacteristic(TESLA_WRITE_CHAR_UUID)
+                indicateCharacteristic = service.getCharacteristic(TESLA_INDICATE_CHAR_UUID)
+                if (writeCharacteristic == null) {
+                    _lastError.value = "Tesla BLE write characteristic 00000212 not found"
+                    _connectionState.value = BleConnectionState.ERROR
+                    return@post
+                }
+
+                val indChar = indicateCharacteristic
+                val cccd = indChar?.getDescriptor(CCCD_UUID)
+                if (indChar != null && cccd != null) {
+                    runCatching { gatt.setCharacteristicNotification(indChar, true) }
+                    val cccdValue = if ((indChar.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0) {
+                        BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
                     } else {
-                        @Suppress("DEPRECATION")
-                        cccd.value = cccdValue
-                        @Suppress("DEPRECATION")
-                        gatt.writeDescriptor(cccd)
+                        BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
                     }
-                }.getOrElse { false }
+                    val startedDescriptorWrite = runCatching {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            gatt.writeDescriptor(cccd, cccdValue) == BluetoothStatusCodes.SUCCESS
+                        } else {
+                            @Suppress("DEPRECATION")
+                            cccd.value = cccdValue
+                            @Suppress("DEPRECATION")
+                            gatt.writeDescriptor(cccd)
+                        }
+                    }.getOrElse { false }
 
-                if (startedDescriptorWrite) {
-                    // Wait for onDescriptorWrite before sending SessionInfoRequest
-                    return
+                    if (startedDescriptorWrite) {
+                        // Wait for onDescriptorWrite before sending SessionInfoRequest
+                        return@post
+                    }
                 }
-            }
 
-            _connectionState.value = BleConnectionState.CONNECTED
-            mainHandler.postDelayed({
-                requestSessionInfo()
-                if (passiveProximityEnabled) startRssiPolling()
-            }, 180L)
+                _connectionState.value = BleConnectionState.CONNECTED
+                val shouldAutoEnroll = pendingAutoEnrollAfterConnect
+                pendingAutoEnrollAfterConnect = false
+                mainHandler.postDelayed({
+                    if (gatt != activeGatt) return@postDelayed
+                    requestSessionInfo()
+                    if (passiveProximityEnabled) startRssiPolling()
+                    if (shouldAutoEnroll) {
+                        mainHandler.postDelayed({
+                            if (gatt == activeGatt && _connectionState.value == BleConnectionState.CONNECTED && !_sessionReady.value) {
+                                sendAddKeyToWhitelist()
+                            }
+                        }, 360L)
+                    }
+                }, 180L)
+            }
         }
 
         override fun onDescriptorWrite(
@@ -668,51 +748,67 @@ class TeslaBleClient(
             descriptor: BluetoothGattDescriptor,
             status: Int
         ) {
-            if (descriptor.uuid == CCCD_UUID) {
-                if (status != BluetoothGatt.GATT_SUCCESS) {
-                    _lastError.value = "BLE indication subscribe failed (status $status)"
+            mainHandler.post {
+                if (gatt != activeGatt) return@post
+                if (descriptor.uuid == CCCD_UUID) {
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        _lastError.value = "BLE indication subscribe failed (status $status)"
+                    }
+                    _connectionState.value = BleConnectionState.CONNECTED
+                    val shouldAutoEnroll = pendingAutoEnrollAfterConnect
+                    pendingAutoEnrollAfterConnect = false
+                    mainHandler.postDelayed({
+                        if (gatt != activeGatt) return@postDelayed
+                        requestSessionInfo()
+                        if (passiveProximityEnabled) startRssiPolling()
+                        if (shouldAutoEnroll) {
+                            mainHandler.postDelayed({
+                                if (gatt == activeGatt && _connectionState.value == BleConnectionState.CONNECTED && !_sessionReady.value) {
+                                    sendAddKeyToWhitelist()
+                                }
+                            }, 360L)
+                        }
+                    }, 180L)
                 }
-                _connectionState.value = BleConnectionState.CONNECTED
-                mainHandler.postDelayed({
-                    requestSessionInfo()
-                    if (passiveProximityEnabled) startRssiPolling()
-                }, 180L)
             }
         }
 
         override fun onReadRemoteRssi(gatt: BluetoothGatt, rssi: Int, status: Int) {
-            if (status != BluetoothGatt.GATT_SUCCESS || !passiveProximityEnabled) return
-            val nextSmoothed = smoothedRssi?.let { (it * 2 + rssi) / 3 } ?: rssi
-            smoothedRssi = nextSmoothed
-            _currentRssi.value = nextSmoothed
+            mainHandler.post {
+                if (gatt != activeGatt) return@post
+                if (status != BluetoothGatt.GATT_SUCCESS || !passiveProximityEnabled) return@post
+                val nextSmoothed = smoothedRssi?.let { (it * 2 + rssi) / 3 } ?: rssi
+                smoothedRssi = nextSmoothed
+                _currentRssi.value = nextSmoothed
 
-            val now = System.currentTimeMillis()
-            val cooldownReady = (now - lastAutoCommandAtMs) > AUTO_PROXIMITY_COOLDOWN_MS
-            if (nextSmoothed >= APPROACH_RSSI_THRESHOLD) {
-                nearSamplesCount += 1
-                farSamplesCount = 0
-                if (nearSamplesCount >= 2 && cooldownReady && activeSession != null && _closureState.value.locked) {
-                    lastAutoCommandAtMs = now
-                    nearSamplesCount = 0
-                    if (sendRkeAction(VcsecProto.RKEAction_E.RKE_ACTION_UNLOCK)) {
-                        _closureState.value = _closureState.value.copy(locked = false)
-                        _proximityStatus.value = "Approached ($nextSmoothed dBm) → Unlocked"
-                    }
-                }
-            } else if (nextSmoothed <= WALK_AWAY_RSSI_THRESHOLD) {
-                farSamplesCount += 1
-                nearSamplesCount = 0
-                if (farSamplesCount >= 3 && cooldownReady && activeSession != null && !_closureState.value.locked) {
-                    lastAutoCommandAtMs = now
+                val now = System.currentTimeMillis()
+                val cooldownReady = (now - lastAutoCommandAtMs) > AUTO_PROXIMITY_COOLDOWN_MS
+                if (nextSmoothed >= APPROACH_RSSI_THRESHOLD) {
+                    nearSamplesCount += 1
                     farSamplesCount = 0
-                    if (sendRkeAction(VcsecProto.RKEAction_E.RKE_ACTION_LOCK)) {
-                        _closureState.value = _closureState.value.copy(locked = true)
-                        _proximityStatus.value = "Walked away ($nextSmoothed dBm) → Locked"
+                    if (nearSamplesCount >= 2 && cooldownReady && activeSession != null && _closureState.value.locked) {
+                        lastAutoCommandAtMs = now
+                        nearSamplesCount = 0
+                        if (sendRkeAction(VcsecProto.RKEAction_E.RKE_ACTION_UNLOCK)) {
+                            _closureState.value = _closureState.value.copy(locked = false)
+                            _proximityStatus.value = "Approached ($nextSmoothed dBm) → Unlocked"
+                        }
                     }
+                } else if (nextSmoothed <= WALK_AWAY_RSSI_THRESHOLD) {
+                    farSamplesCount += 1
+                    nearSamplesCount = 0
+                    if (farSamplesCount >= 3 && cooldownReady && activeSession != null && !_closureState.value.locked) {
+                        lastAutoCommandAtMs = now
+                        farSamplesCount = 0
+                        if (sendRkeAction(VcsecProto.RKEAction_E.RKE_ACTION_LOCK)) {
+                            _closureState.value = _closureState.value.copy(locked = true)
+                            _proximityStatus.value = "Walked away ($nextSmoothed dBm) → Locked"
+                        }
+                    }
+                } else {
+                    nearSamplesCount = 0
+                    farSamplesCount = 0
                 }
-            } else {
-                nearSamplesCount = 0
-                farSamplesCount = 0
             }
         }
 
@@ -721,12 +817,16 @@ class TeslaBleClient(
             characteristic: BluetoothGattCharacteristic,
             status: Int
         ) {
-            isWriting = false
-            if (status == BluetoothGatt.GATT_SUCCESS && writeQueue.isNotEmpty()) {
-                mainHandler.post { drainWriteQueue(characteristic) }
-            } else if (status != BluetoothGatt.GATT_SUCCESS) {
-                writeQueue.clear()
-                _lastError.value = "BLE write failed (GATT status $status)"
+            mainHandler.post {
+                if (gatt != activeGatt) return@post
+                isWriting = false
+                mainHandler.removeCallbacks(writeWatchdogRunnable)
+                if (status == BluetoothGatt.GATT_SUCCESS && writeQueue.isNotEmpty()) {
+                    drainWriteQueue(characteristic)
+                } else if (status != BluetoothGatt.GATT_SUCCESS) {
+                    writeQueue.clear()
+                    _lastError.value = "BLE write failed (GATT status $status)"
+                }
             }
         }
 
@@ -737,8 +837,12 @@ class TeslaBleClient(
         ) {
             if (characteristic.uuid != TESLA_INDICATE_CHAR_UUID) return
             @Suppress("DEPRECATION")
-            val bytes = characteristic.value ?: return
-            handleIncomingFragment(bytes)
+            val raw = characteristic.value ?: return
+            val bytesCopy = raw.copyOf()
+            mainHandler.post {
+                if (gatt != activeGatt) return@post
+                handleIncomingFragment(bytesCopy)
+            }
         }
 
         override fun onCharacteristicChanged(
@@ -747,7 +851,11 @@ class TeslaBleClient(
             value: ByteArray
         ) {
             if (characteristic.uuid != TESLA_INDICATE_CHAR_UUID) return
-            handleIncomingFragment(value)
+            val bytesCopy = value.copyOf()
+            mainHandler.post {
+                if (gatt != activeGatt) return@post
+                handleIncomingFragment(bytesCopy)
+            }
         }
     }
 
@@ -760,18 +868,44 @@ class TeslaBleClient(
 
     private fun decodeFullMessage(fullMessage: ByteArray) {
         if (fullMessage.isEmpty()) return
+
+        // 1. Direct FromVCSECMessage (uses unique field numbers 1, 4, 46)
+        val directVcsec = runCatching { VcsecProto.FromVCSECMessage.parseFrom(fullMessage) }.getOrNull()
+        if (directVcsec != null &&
+            directVcsec.subMessageCase != VcsecProto.FromVCSECMessage.SubMessageCase.SUBMESSAGE_NOT_SET
+        ) {
+            handleParsedVcsecMessage(directVcsec)
+            return
+        }
+
+        // 2. UniversalMessage RoutableMessage envelope (uses fields 6, 7, 10, 12, 13, 14, 15, 50, 51)
         val routableResult = runCatching {
             UniversalMessageProto.RoutableMessage.parseFrom(fullMessage)
         }
         val routable = routableResult.getOrNull()
-        if (routable != null &&
-            (routable.payloadCase != UniversalMessageProto.RoutableMessage.PayloadCase.PAYLOAD_NOT_SET ||
-                routable.hasSignedMessageStatus())
-        ) {
+        val isRoutableEnvelope = routable != null && (
+            routable.payloadCase != UniversalMessageProto.RoutableMessage.PayloadCase.PAYLOAD_NOT_SET ||
+                routable.hasSignedMessageStatus() ||
+                routable.hasToDestination() ||
+                routable.hasFromDestination() ||
+                routable.hasSignatureData() ||
+                !routable.requestUuid.isEmpty ||
+                !routable.uuid.isEmpty
+            )
+        if (isRoutableEnvelope && routable != null) {
             if (routable.hasSignedMessageStatus() &&
                 routable.signedMessageStatus.operationStatus == UniversalMessageProto.OperationStatus_E.OPERATIONSTATUS_ERROR
             ) {
-                _lastError.value = "Vehicle rejected message: ${routable.signedMessageStatus.signedMessageFault}"
+                val fault = routable.signedMessageStatus.signedMessageFault
+                if (fault == UniversalMessageProto.MessageFault_E.MESSAGEFAULT_ERROR_UNKNOWN_KEY_ID ||
+                    fault == UniversalMessageProto.MessageFault_E.MESSAGEFAULT_ERROR_NOT_PROVISIONED_WITH_IDENTITY ||
+                    fault == UniversalMessageProto.MessageFault_E.MESSAGEFAULT_ERROR_INACTIVE_KEY
+                ) {
+                    activeSession = null
+                    _sessionReady.value = false
+                } else {
+                    _lastError.value = "Vehicle rejected message: $fault"
+                }
             }
             when (routable.payloadCase) {
                 UniversalMessageProto.RoutableMessage.PayloadCase.SESSION_INFO -> {
@@ -781,8 +915,10 @@ class TeslaBleClient(
                 }
                 UniversalMessageProto.RoutableMessage.PayloadCase.PROTOBUF_MESSAGE_AS_BYTES -> {
                     val vcsecBytes = routable.protobufMessageAsBytes.toByteArray()
-                    runCatching { handleVcsecResponse(vcsecBytes) }.onFailure { err ->
-                        _lastError.value = "VCSEC decode: ${err.message} [${hexPreview(vcsecBytes)}]"
+                    if (vcsecBytes.isNotEmpty()) {
+                        runCatching { handleVcsecResponse(vcsecBytes) }.onFailure { err ->
+                            _lastError.value = "VCSEC decode: ${err.message} [${hexPreview(vcsecBytes)}]"
+                        }
                     }
                 }
                 else -> Unit
@@ -790,23 +926,8 @@ class TeslaBleClient(
             return
         }
 
-        // Fallback: some VCSEC replies can arrive directly as FromVCSECMessage without RoutableMessage wrapper
-        val directVcsecResult = runCatching {
-            val direct = VcsecProto.FromVCSECMessage.parseFrom(fullMessage)
-            if (direct.subMessageCase == VcsecProto.FromVCSECMessage.SubMessageCase.SUBMESSAGE_NOT_SET) {
-                error("Empty FromVCSECMessage")
-            }
-            direct
-        }
-        if (directVcsecResult.isSuccess) {
-            handleParsedVcsecMessage(directVcsecResult.getOrThrow())
-            return
-        }
-
         reassembler.reset()
-        val cause = routableResult.exceptionOrNull()?.message
-            ?: directVcsecResult.exceptionOrNull()?.message
-            ?: "Unknown protobuf error"
+        val cause = routableResult.exceptionOrNull()?.message ?: "Empty or unrecognized vehicle frame"
         _lastError.value = "BLE decode error: $cause [len=${fullMessage.size}, hex=${hexPreview(fullMessage)}]"
     }
 
@@ -847,9 +968,7 @@ class TeslaBleClient(
         if (info.status == SignaturesProto.Session_Info_Status.SESSION_INFO_STATUS_OK) {
             mainHandler.removeCallbacks(enrollmentVerifyRunnable)
             _sessionReady.value = true
-            if (_enrollmentState.value == EnrollmentState.REQUEST_SENT_TAP_KEYCARD) {
-                _enrollmentState.value = EnrollmentState.ENROLLED
-            }
+            _enrollmentState.value = EnrollmentState.ENROLLED
             mainHandler.postDelayed({ requestVehicleStatus() }, 120L)
         } else {
             _sessionReady.value = false
@@ -907,6 +1026,7 @@ class TeslaBleClient(
         private const val COMMAND_TTL_SECONDS = 15
         private const val MAX_WRITE_RETRIES = 8
         private const val WRITE_RETRY_DELAY_MS = 160L
+        private const val WRITE_WATCHDOG_MS = 2500L
         private const val ENROLLMENT_VERIFY_INTERVAL_MS = 5000L
         private const val MAX_ENROLLMENT_VERIFY_ATTEMPTS = 12
         private const val RSSI_POLL_INTERVAL_MS = 1800L

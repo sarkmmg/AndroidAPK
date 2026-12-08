@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
@@ -32,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +57,7 @@ import com.teslakey.companion.ble.VinUtils
 import com.teslakey.companion.data.LocaleHelper
 import com.teslakey.companion.ui.theme.EmeraldNominal
 import com.teslakey.companion.ui.theme.HairlineBorder
+import com.teslakey.companion.ui.theme.ObsidianBackground
 import com.teslakey.companion.ui.theme.SurfaceCard
 import com.teslakey.companion.ui.theme.SurfaceElevated
 import com.teslakey.companion.ui.theme.TeslaCrimson
@@ -76,6 +80,7 @@ fun KeyControlScreen(
     currentRssi: Int?,
     proximityStatus: String?,
     sessionReady: Boolean,
+    isVehicleConfirmed: Boolean,
     currentLanguage: String,
     onChangeLanguage: (String) -> Unit,
     onRequestPermissions: () -> Unit,
@@ -85,8 +90,10 @@ fun KeyControlScreen(
     onStartScan: () -> Unit,
     onStopScan: () -> Unit,
     onConnectCar: (DiscoveredTesla) -> Unit,
+    onConfirmAndPairCar: (DiscoveredTesla) -> Unit,
     onConnectByMac: (String) -> Unit,
     onDisconnect: () -> Unit,
+    onRefreshSession: () -> Unit,
     onEnrollKey: () -> Unit,
     onLock: () -> Unit,
     onUnlockWithBiometric: () -> Unit,
@@ -95,7 +102,11 @@ fun KeyControlScreen(
     onTogglePassivePhoneKey: (Boolean) -> Unit
 ) {
     val expectedBleName = if (VinUtils.isValidVin(vin)) VinUtils.vinToBleLocalName(vin) else null
+    val hasMatchedDiscoveredCar = expectedBleName != null &&
+        discoveredCars.any { it.localName.equals(expectedBleName, ignoreCase = true) }
+    var selectedDeviceAddress by rememberSaveable { mutableStateOf<String?>(null) }
     var macInput by rememberSaveable { mutableStateOf("") }
+    var showMacConnect by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -161,15 +172,39 @@ fun KeyControlScreen(
                 border = BorderStroke(1.dp, badgeAccent.copy(alpha = if (sessionReady) 0.6f else 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = stringResource(
-                        if (sessionReady) R.string.session_status_ready else R.string.session_status_waiting
-                    ),
-                    color = if (sessionReady) TextPrimary else TextSecondary,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = if (sessionReady) FontWeight.SemiBold else FontWeight.Normal,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (sessionReady) R.string.session_status_ready else R.string.session_status_waiting
+                        ),
+                        color = if (sessionReady) TextPrimary else TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = if (sessionReady) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    if (!sessionReady) {
+                        OutlinedButton(
+                            onClick = onRefreshSession,
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.verify_key_status),
+                                color = TextPrimary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -208,12 +243,26 @@ fun KeyControlScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (expectedBleName != null) {
-                    Text(
-                        text = stringResource(R.string.ble_expected_name, expectedBleName),
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (hasMatchedDiscoveredCar) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = EmeraldNominal,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.ble_expected_name, expectedBleName),
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = if (hasMatchedDiscoveredCar) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (hasMatchedDiscoveredCar) EmeraldNominal else TextSecondary
+                        )
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -259,30 +308,43 @@ fun KeyControlScreen(
                     }
                 }
                 if (connectionState != BleConnectionState.CONNECTED) {
-                    OutlinedTextField(
-                        value = macInput,
-                        onValueChange = { macInput = it.uppercase().take(17) },
-                        label = { Text(stringResource(R.string.mac_address_label)) },
-                        placeholder = { Text(stringResource(R.string.mac_address_hint)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (macInput.length == 17) {
-                        OutlinedButton(
-                            onClick = { onConnectByMac(macInput) },
-                            enabled = hasRequiredPermissions && isBluetoothEnabled,
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                    if (!showMacConnect && macInput.isEmpty()) {
+                        TextButton(
+                            onClick = { showMacConnect = true },
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = stringResource(R.string.connect_mac),
-                                color = TextPrimary,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = 13.sp
+                                text = stringResource(R.string.toggle_mac_connect),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
                             )
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = macInput,
+                            onValueChange = { macInput = it.uppercase().take(17) },
+                            label = { Text(stringResource(R.string.mac_address_label)) },
+                            placeholder = { Text(stringResource(R.string.mac_address_hint)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (macInput.length == 17) {
+                            OutlinedButton(
+                                onClick = { onConnectByMac(macInput) },
+                                enabled = hasRequiredPermissions && isBluetoothEnabled,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.connect_mac),
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontSize = 13.sp
+                                )
+                            }
                         }
                     }
                 }
@@ -317,8 +379,141 @@ fun KeyControlScreen(
             }
         }
 
-        // Discovered Tesla BLE Devices
-        if (discoveredCars.isNotEmpty()) {
+        // Connecting & auto-sending add-key request indicator
+        if (connectionState == BleConnectionState.CONNECTING) {
+            Surface(
+                color = EmeraldNominal.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, EmeraldNominal.copy(alpha = 0.6f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = EmeraldNominal
+                    )
+                    Text(
+                        text = stringResource(R.string.connecting_and_requesting),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimary
+                    )
+                }
+            }
+        }
+
+        // Discovered Tesla BLE Devices (hide while actively connected so pairing/controls stay front and center)
+        if (discoveredCars.isNotEmpty() && connectionState != BleConnectionState.CONNECTED) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                discoveredCars.forEach { car ->
+                    val isVinMatch = expectedBleName != null &&
+                        car.localName.equals(expectedBleName, ignoreCase = true)
+                    val isSelected = selectedDeviceAddress == car.address ||
+                        (selectedDeviceAddress == null && isVinMatch)
+                    val highlighted = isVinMatch || isSelected
+
+                    Surface(
+                        color = if (highlighted) EmeraldNominal.copy(alpha = 0.14f) else SurfaceCard,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(
+                            width = if (highlighted) 1.5.dp else 1.dp,
+                            color = if (highlighted) EmeraldNominal else HairlineBorder
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selectedDeviceAddress = car.address }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = car.localName,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (highlighted) EmeraldNominal else TextPrimary,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                if (highlighted) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = EmeraldNominal,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.ble_vin_matched),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = EmeraldNominal,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "${car.address} · ${car.rssi} dBm",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (highlighted) TextPrimary else TextSecondary
+                            )
+                            Button(
+                                onClick = {
+                                    selectedDeviceAddress = car.address
+                                    if (isVinMatch || isSelected) {
+                                        onConfirmAndPairCar(car)
+                                    } else {
+                                        onConnectCar(car)
+                                    }
+                                },
+                                enabled = connectionState != BleConnectionState.CONNECTING,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (highlighted) EmeraldNominal else SurfaceElevated
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        if (highlighted) R.string.confirm_and_request_key else R.string.connect_device
+                                    ),
+                                    color = if (highlighted) ObsidianBackground else TextPrimary,
+                                    fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Key Enrollment (only needed once BLE GATT connects to the car, or if already confirmed)
+        if (connectionState == BleConnectionState.CONNECTED || isVehicleConfirmed) {
             Surface(
                 color = SurfaceCard,
                 shape = RoundedCornerShape(16.dp),
@@ -328,125 +523,92 @@ fun KeyControlScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    discoveredCars.forEach { car ->
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Key, contentDescription = null, tint = TeslaCrimson)
+                        Text(
+                            text = stringResource(R.string.enroll_key),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary
+                        )
+                    }
+
+                    if (enrollmentState == EnrollmentState.REQUEST_SENT_TAP_KEYCARD) {
+                        Surface(
+                            color = TeslaCrimson.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, TeslaCrimson),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = car.localName,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 15.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "${car.address} · ${car.rssi} dBm",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = TextSecondary
-                            )
-                            Button(
-                                onClick = { onConnectCar(car) },
-                                colors = ButtonDefaults.buttonColors(containerColor = SurfaceElevated),
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier.fillMaxWidth().height(42.dp)
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = stringResource(R.string.connect_device),
+                                    text = stringResource(R.string.enroll_instruction),
                                     color = TextPrimary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 14.sp
+                                    style = MaterialTheme.typography.bodyMedium
                                 )
+                                OutlinedButton(
+                                    onClick = onRefreshSession,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.verify_key_status),
+                                        color = TextPrimary,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
+                    } else if (enrollmentState == EnrollmentState.ENROLLED) {
+                        Surface(
+                            color = EmeraldNominal.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, EmeraldNominal),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = stringResource(R.string.enroll_success),
+                                color = TextPrimary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
                     }
-                }
-            }
-        }
 
-        // Key Enrollment (StrongBox EC P-256 + Whitelist)
-        Surface(
-            color = SurfaceCard,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, HairlineBorder)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Rounded.Key, contentDescription = null, tint = TeslaCrimson)
-                    Text(
-                        text = stringResource(R.string.enroll_key),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary
-                    )
-                }
-
-                if (enrollmentState == EnrollmentState.REQUEST_SENT_TAP_KEYCARD) {
-                    Surface(
-                        color = TeslaCrimson.copy(alpha = 0.14f),
+                    Button(
+                        onClick = onEnrollKey,
+                        enabled = connectionState == BleConnectionState.CONNECTED,
+                        colors = ButtonDefaults.buttonColors(containerColor = TeslaCrimson),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, TeslaCrimson),
-                        modifier = Modifier.fillMaxWidth()
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) {
                         Text(
-                            text = stringResource(R.string.enroll_instruction),
-                            color = TextPrimary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(14.dp)
-                        )
-                    }
-                } else if (enrollmentState == EnrollmentState.ENROLLED) {
-                    Surface(
-                        color = EmeraldNominal.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, EmeraldNominal),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = stringResource(R.string.enroll_success),
-                            color = TextPrimary,
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = stringResource(R.string.enroll_key),
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(14.dp)
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            fontSize = 14.sp
                         )
                     }
-                }
-
-                Button(
-                    onClick = onEnrollKey,
-                    enabled = connectionState == BleConnectionState.CONNECTED,
-                    colors = ButtonDefaults.buttonColors(containerColor = TeslaCrimson),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.enroll_key),
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        fontSize = 14.sp
-                    )
                 }
             }
         }
 
-        // Vehicle Lock / Unlock / Trunk / Frunk Actions
+        // Everything below remains hidden until vehicle connection + NFC key is confirmed
+        if (isVehicleConfirmed) {
         Surface(
             color = SurfaceCard,
             shape = RoundedCornerShape(16.dp),
@@ -604,6 +766,7 @@ fun KeyControlScreen(
                     )
                 }
             }
+        }
         }
     }
 }

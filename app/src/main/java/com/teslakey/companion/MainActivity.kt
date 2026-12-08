@@ -17,6 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -125,6 +126,13 @@ class MainActivity : FragmentActivity() {
             val proximityStatus by bleClient.proximityStatus.collectAsState()
             val sessionReady by bleClient.sessionReady.collectAsState()
 
+            LaunchedEffect(sessionReady) {
+                if (sessionReady && !bridgeConfig.isKeyEnrolled) {
+                    bridgeConfig = bridgeConfig.copy(isKeyEnrolled = true)
+                    prefsRepository.setKeyEnrolled(true)
+                }
+            }
+
             TeslaKeyTheme {
                 TeslaKeyApp(
                     activeDestination = activeDestination,
@@ -185,8 +193,10 @@ class MainActivity : FragmentActivity() {
                     },
                     onStopScan = { bleClient.stopScan() },
                     onConnectCar = { car -> car.device?.let { bleClient.connect(it, bridgeConfig.vin) } },
+                    onConfirmAndPairCar = { car -> car.device?.let { bleClient.connect(it, bridgeConfig.vin, autoEnroll = true) } },
                     onConnectByMac = { mac -> bleClient.connectByMac(mac, bridgeConfig.vin) },
                     onDisconnect = { bleClient.disconnect() },
+                    onRefreshSession = { bleClient.refreshSession() },
                     onEnrollKey = { bleClient.sendAddKeyToWhitelist() },
                     onLock = { bleClient.sendRkeAction(VcsecProto.RKEAction_E.RKE_ACTION_LOCK) },
                     onUnlockWithBiometric = {
@@ -235,6 +245,7 @@ class MainActivity : FragmentActivity() {
                         bridgeConfig = BridgeConfig()
                         latestTelemetry = null
                         authError = null
+                        activeDestination = TeslaKeyDestination.KEY
                     }
                 )
             }

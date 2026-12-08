@@ -73,8 +73,10 @@ fun TeslaKeyApp(
     onStartScan: () -> Unit,
     onStopScan: () -> Unit,
     onConnectCar: (DiscoveredTesla) -> Unit,
+    onConfirmAndPairCar: (DiscoveredTesla) -> Unit,
     onConnectByMac: (String) -> Unit,
     onDisconnect: () -> Unit,
+    onRefreshSession: () -> Unit,
     onEnrollKey: () -> Unit,
     onLock: () -> Unit,
     onUnlockWithBiometric: () -> Unit,
@@ -88,10 +90,12 @@ fun TeslaKeyApp(
     onGoogleAuthTokenSynced: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
+    val isVehicleConfirmed = sessionReady || config.isKeyEnrolled
     Scaffold(
         containerColor = ObsidianBackground,
         bottomBar = {
-            NavigationBar(containerColor = SurfaceCard) {
+            if (isVehicleConfirmed) {
+                NavigationBar(containerColor = SurfaceCard) {
                 NavigationBarItem(
                     selected = activeDestination == TeslaKeyDestination.KEY,
                     onClick = { onSelectDestination(TeslaKeyDestination.KEY) },
@@ -102,7 +106,7 @@ fun TeslaKeyApp(
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
-                            fontSize = 10.sp
+                            fontSize = 9.sp
                         )
                     },
                     colors = navItemColors()
@@ -117,7 +121,7 @@ fun TeslaKeyApp(
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
-                            fontSize = 10.sp
+                            fontSize = 9.sp
                         )
                     },
                     colors = navItemColors()
@@ -132,7 +136,7 @@ fun TeslaKeyApp(
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
-                            fontSize = 10.sp
+                            fontSize = 9.sp
                         )
                     },
                     colors = navItemColors()
@@ -147,16 +151,18 @@ fun TeslaKeyApp(
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
-                            fontSize = 10.sp
+                            fontSize = 9.sp
                         )
                     },
                     colors = navItemColors()
                 )
+                }
             }
         }
     ) { innerPadding ->
         androidx.compose.foundation.layout.Box(modifier = Modifier.padding(innerPadding)) {
-            when (activeDestination) {
+            val effectiveDestination = if (isVehicleConfirmed) activeDestination else TeslaKeyDestination.KEY
+            when (effectiveDestination) {
                 TeslaKeyDestination.KEY -> KeyControlScreen(
                     vin = config.vin,
                     onVinChange = onVinChange,
@@ -172,6 +178,7 @@ fun TeslaKeyApp(
                     currentRssi = currentRssi,
                     proximityStatus = proximityStatus,
                     sessionReady = sessionReady,
+                    isVehicleConfirmed = isVehicleConfirmed,
                     currentLanguage = currentLanguage,
                     onChangeLanguage = onChangeLanguage,
                     onRequestPermissions = onRequestPermissions,
@@ -181,8 +188,10 @@ fun TeslaKeyApp(
                     onStartScan = onStartScan,
                     onStopScan = onStopScan,
                     onConnectCar = onConnectCar,
+                    onConfirmAndPairCar = onConfirmAndPairCar,
                     onConnectByMac = onConnectByMac,
                     onDisconnect = onDisconnect,
+                    onRefreshSession = onRefreshSession,
                     onEnrollKey = onEnrollKey,
                     onLock = onLock,
                     onUnlockWithBiometric = onUnlockWithBiometric,

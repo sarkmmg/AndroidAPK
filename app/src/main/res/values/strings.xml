@@ -18,11 +18,16 @@
     <string name="scanning_status">Scanning for nearby Tesla BLE devices… Make sure your car is awake and within range.</string>
     <string name="mac_address_label">Or connect directly by BLE MAC</string>
     <string name="mac_address_hint">e.g. 04:EE:03:EF:95:2C</string>
+    <string name="toggle_mac_connect">Connect by MAC</string>
     <string name="connect_mac">Connect MAC</string>
     <string name="connect_device">Connect</string>
+    <string name="ble_vin_matched">VIN Matched · Selected</string>
+    <string name="confirm_and_request_key">Confirm &amp; Send Key Request</string>
+    <string name="connecting_and_requesting">Connecting and sending add-key request…</string>
     <string name="disconnect_device">Disconnect</string>
     <string name="enroll_key">Enroll Phone Key</string>
-    <string name="enroll_instruction">Tap your key card on the center console and confirm on the screen.</string>
+    <string name="enroll_instruction">Nothing pops up on the car screen automatically. Hold your physical Tesla NFC key card on the center console (behind the cupholders) for ~2 seconds, then confirm on the car screen.</string>
+    <string name="verify_key_status">Check Key Status</string>
     <string name="enroll_success">Phone key enrolled cleanly.</string>
     <string name="session_status_ready">BLE Session: Authenticated</string>
     <string name="session_status_waiting">BLE Connected (key not yet enrolled or session pending)</string>

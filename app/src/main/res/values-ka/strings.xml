@@ -18,11 +18,16 @@
     <string name="scanning_status">მიმდინარეობს Tesla BLE მოწყობილობების ძებნა… დარწმუნდით, რომ ავტომობილი ახლოსაა და გაღვიძებულია.</string>
     <string name="mac_address_label">ან დაუკავშირდით BLE MAC-ით</string>
     <string name="mac_address_hint">მაგ. 04:EE:03:EF:95:2C</string>
+    <string name="toggle_mac_connect">MAC-ით დაკავშირება</string>
     <string name="connect_mac">MAC-ით კავშირი</string>
     <string name="connect_device">დაკავშირება</string>
+    <string name="ble_vin_matched">დაემთხვა · მონიშნულია</string>
+    <string name="confirm_and_request_key">დადასტურება და დამატების მოთხოვნა</string>
+    <string name="connecting_and_requesting">მიმდინარეობს კავშირი და დამატების მოთხოვნის გაგზავნა…</string>
     <string name="disconnect_device">გათიშვა</string>
     <string name="enroll_key">გასაღების დამატება</string>
-    <string name="enroll_instruction">მიადეთ გასაღები ბარათი ცენტრალურ კონსოლს და დაადასტურეთ ეკრანზე.</string>
+    <string name="enroll_instruction">მანქანის ეკრანზე თავიდან არაფერი გამოჩნდება — მიადეთ და გააჩერეთ Tesla-ს NFC გასაღები ბარათი ცენტრალურ კონსოლზე (ჭიქების სადგამის უკან) ~2 წამით, შემდეგ დაადასტურეთ ეკრანზე.</string>
+    <string name="verify_key_status">გასაღების შემოწმება</string>
     <string name="enroll_success">ტელეფონის გასაღები წარმატებით დაემატა.</string>
     <string name="session_status_ready">BLE სესია: აქტიურია</string>
     <string name="session_status_waiting">BLE დაკავშირებულია (გასაღები არ არის დამატებული)</string>
