@@ -2,11 +2,42 @@
 <resources>
     <string name="app_name">TeslaKey Companion</string>
 
-    <!-- ქვედა ნავიგაცია -->
-    <string name="nav_key">გასაღები</string>
+    <!-- ნავიგაცია და გვერდითა მენიუ -->
+    <string name="nav_key">მანქანა</string>
+    <string name="nav_climate">კლიმატი</string>
+    <string name="nav_charging">დამტენი</string>
     <string name="nav_telemetry">სტატუსი</string>
     <string name="nav_webshell">მედია</string>
+    <string name="nav_connection">კავშირი</string>
     <string name="nav_settings">პარამ.</string>
+    <string name="drawer_section_vehicle">ავტომობილი</string>
+    <string name="drawer_section_services">სერვისები</string>
+    <string name="drawer_section_system">სისტემა</string>
+    <string name="ble_connected_short">BLE აქტიურია</string>
+    <string name="ble_connecting_short">უკავშირდება…</string>
+    <string name="ble_disconnected_short">BLE გათიშულია</string>
+    <string name="quick_controls_title">სწრაფი მართვა</string>
+    <string name="body_controls_title">კარები და ძარა</string>
+    <string name="short_lock">ჩაკეტვა</string>
+    <string name="short_unlock">გაღება</string>
+    <string name="short_frunk">კაპოტი</string>
+    <string name="short_trunk">საბარგ.</string>
+    <string name="short_trunk_close">დაკეტვა</string>
+    <string name="short_port">პორტი</string>
+    <string name="short_vent">განიავ.</string>
+    <string name="short_win_close">ფანჯრ.</string>
+    <string name="short_wake">გაღვიძ.</string>
+    <string name="short_flash">ფარები</string>
+    <string name="short_honk">სიგნ.</string>
+    <string name="short_sentry">Sentry</string>
+    <string name="short_climate">კლიმატი</string>
+    <string name="short_charge">დამტენი</string>
+    <string name="charging_stats_voltage">ძაბვა</string>
+    <string name="charging_stats_current">დენი</string>
+    <string name="charging_stats_added">დამატ.</string>
+    <string name="charging_stats_eta">დარჩა</string>
+    <string name="connection_setup_title">BLE და გასაღები</string>
+    <string name="tap_to_open">გახსნა</string>
 
     <!-- გასაღები და BLE -->
     <string name="key_title">Tesla გასაღები</string>

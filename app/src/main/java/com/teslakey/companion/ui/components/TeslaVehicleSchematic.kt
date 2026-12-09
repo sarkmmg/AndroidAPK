@@ -28,8 +28,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import com.teslakey.companion.R
 import com.teslakey.companion.ble.VinUtils
 import com.teslakey.companion.telemetry.FirebaseTelemetryPayload
@@ -92,25 +94,31 @@ fun TeslaVehicleSchematicCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = modelTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = buildString {
                             append(if (locked) stringResource(R.string.lock_state_locked) else stringResource(R.string.lock_state_unlocked))
                             if (batteryPct != null) {
                                 append(" · $batteryPct%")
+                            } else {
+                                append(" · —%")
                             }
                             if (rangeKm != null && rangeKm > 0) {
-                                append(" ($rangeKm km)")
+                                append(" · $rangeKm km")
                             }
                         },
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         color = if (locked) TextSecondary else TeslaCrimson
                     )
                 }
@@ -126,8 +134,37 @@ fun TeslaVehicleSchematicCard(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = statusColor,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
+                }
+            }
+
+            if (batteryPct != null) {
+                val fillFraction = (batteryPct / 100f).coerceIn(0f, 1f)
+                val barColor = when {
+                    isCharging -> EmeraldNominal
+                    batteryPct < 20 -> TeslaCrimson
+                    else -> TextPrimary
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                ) {
+                    Surface(
+                        color = HairlineBorder,
+                        shape = RoundedCornerShape(3.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {}
+                    Surface(
+                        color = barColor,
+                        shape = RoundedCornerShape(3.dp),
+                        modifier = Modifier
+                            .fillMaxWidth(fillFraction)
+                            .height(5.dp)
+                    ) {}
                 }
             }
 
@@ -401,30 +438,36 @@ fun TeslaVehicleSchematicCard(
                 }
             }
 
-            // Bottom status strip (Climate, Charging, Charge Port, Sentry)
+            // Bottom status strip (Climate, Charging)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val cabinStr = snapshot.insideTempCelsius?.let { String.format(Locale.US, "%.1f°C", it) }
+                val targetStr = snapshot.driverTempSetting?.let { String.format(Locale.US, "%.1f°C", it) }
                 MiniStatusTag(
                     text = if (isClimateOn) {
-                        val t = snapshot.driverTempSetting?.let { "%.1f°C".format(it) } ?: stringResource(R.string.state_on)
-                        "${stringResource(R.string.climate_status_label)}: $t"
+                        "${stringResource(R.string.short_climate)}: ${targetStr ?: cabinStr ?: stringResource(R.string.state_on)}"
+                    } else if (cabinStr != null) {
+                        "${stringResource(R.string.short_climate)}: $cabinStr"
                     } else {
-                        "${stringResource(R.string.climate_status_label)}: ${stringResource(R.string.state_off)}"
+                        "${stringResource(R.string.short_climate)}: ${stringResource(R.string.keeper_off)}"
                     },
                     highlighted = isClimateOn,
                     highlightColor = EmeraldNominal,
                     modifier = Modifier.weight(1f)
                 )
+                val limitStr = snapshot.chargeLimit?.let { "$it%" }
                 MiniStatusTag(
                     text = if (isCharging) {
                         val kw = telemetry?.charging?.powerKw ?: 0.0
-                        "${stringResource(R.string.charging_label)}: $kw kW"
+                        "${stringResource(R.string.short_charge)}: $kw kW"
                     } else if (chargePortOpen) {
-                        "${stringResource(R.string.charge_port_label)}: ${stringResource(R.string.state_open)}"
+                        "${stringResource(R.string.short_port)}: ${stringResource(R.string.state_open)}"
+                    } else if (limitStr != null) {
+                        "${stringResource(R.string.short_charge)}: $limitStr"
                     } else {
-                        "${stringResource(R.string.charging_label)}: ${telemetry?.charging?.state ?: "—"}"
+                        "${stringResource(R.string.short_charge)}: ${telemetry?.charging?.state ?: "—"}"
                     },
                     highlighted = isCharging || chargePortOpen,
                     highlightColor = if (isCharging) EmeraldNominal else TeslaCrimson,
@@ -474,6 +517,7 @@ private fun MiniStatusTag(
             fontFamily = FontFamily.Monospace,
             fontSize = 10.sp,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             color = if (highlighted) TextPrimary else TextSecondary,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
         )

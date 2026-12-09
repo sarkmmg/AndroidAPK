@@ -46,7 +46,7 @@ class MainActivity : FragmentActivity() {
     private lateinit var bleEngine: TeslaBleEngine
     private val telemetryRepository = TelemetryBridgeRepository()
 
-    private var activeDestination by mutableStateOf(TeslaKeyDestination.KEY)
+    private var activeDestination by mutableStateOf(TeslaKeyDestination.OVERVIEW)
     private var webShellUrl by mutableStateOf(BASE_TESLAMEDIA_URL)
     private var bridgeConfig by mutableStateOf(BridgeConfig())
     private var hasPermissions by mutableStateOf(false)
@@ -95,13 +95,14 @@ class MainActivity : FragmentActivity() {
         TeslaMediaMessagingService.registerTokenSafely(applicationContext)
         handleIncomingIntent(intent)
 
-        if (savedInstanceState == null && !hasPermissions) {
-            runCatching {
-                permissionLauncher.launch(allRequestedPermissions())
-            }
-        }
-
         setContent {
+            LaunchedEffect(Unit) {
+                val missing = allMissingPermissions()
+                if (missing.isNotEmpty()) {
+                    kotlinx.coroutines.delay(250)
+                    runCatching { permissionLauncher.launch(missing) }
+                }
+            }
             val connectionState by bleEngine.connectionState.collectAsState()
             val discoveredCars by bleEngine.discoveredCars.collectAsState()
             val enrollmentState by bleEngine.enrollmentState.collectAsState()
@@ -118,6 +119,12 @@ class MainActivity : FragmentActivity() {
                 if (sessionReady && !bridgeConfig.isKeyEnrolled) {
                     bridgeConfig = bridgeConfig.copy(isKeyEnrolled = true)
                     prefsRepository.setKeyEnrolled(true)
+                }
+            }
+
+            LaunchedEffect(hasPermissions, isBluetoothEnabled, bridgeConfig.isKeyEnrolled, bridgeConfig.vin) {
+                if (hasPermissions && isBluetoothEnabled && bridgeConfig.isKeyEnrolled && VinUtils.isValidVin(bridgeConfig.vin)) {
+                    bleEngine.autoConnectIfRemembered(bridgeConfig.vin)
                 }
             }
 
@@ -241,7 +248,7 @@ class MainActivity : FragmentActivity() {
                         bleEngine.resetKeyAndClearSessions()
                         bridgeConfig = bridgeConfig.copy(isKeyEnrolled = false)
                         prefsRepository.setKeyEnrolled(false)
-                        activeDestination = TeslaKeyDestination.KEY
+                        activeDestination = TeslaKeyDestination.CONNECTION
                     },
                     onSignOut = {
                         bleEngine.resetKeyAndClearSessions()
@@ -253,7 +260,7 @@ class MainActivity : FragmentActivity() {
                         telemetryError = null
                         firebaseSyncStatus = null
                         isAsleep = false
-                        activeDestination = TeslaKeyDestination.KEY
+                        activeDestination = TeslaKeyDestination.CONNECTION
                     }
                 )
             }
@@ -435,6 +442,16 @@ class MainActivity : FragmentActivity() {
             perms += Manifest.permission.POST_NOTIFICATIONS
         }
         return perms.toTypedArray()
+    }
+
+    private fun allMissingPermissions(): Array<String> {
+        val missing = BlePermissions.missing(this).toMutableList()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !BlePermissions.granted(this, Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            missing += Manifest.permission.POST_NOTIFICATIONS
+        }
+        return missing.toTypedArray()
     }
 
     private fun checkBlePermissions(): Boolean = BlePermissions.canScan(this)

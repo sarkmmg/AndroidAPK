@@ -97,9 +97,29 @@ class RealVehicleController(
             ensureAwake(c, "refresh", wake)
             ensureSession(c, Domain.INFOTAINMENT, "refresh")
             setActivity("refresh", Stage.REFRESHING)
+            var firstSuccess = false
+            var lastNonFatal: Throwable? = null
             for (category in categories) {
                 val request = VehicleRequests.getState(category)
-                record(request, c.execute(request, config.commandTimeout))
+                try {
+                    record(request, c.execute(request, config.commandTimeout))
+                    firstSuccess = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    val failure = e.toFailure()
+                    if (failure.kind == FailureKind.NOT_PAIRED ||
+                        failure.kind == FailureKind.CONNECTION_LOST ||
+                        failure.kind == FailureKind.ASLEEP
+                    ) {
+                        throw e
+                    }
+                    log.log(ProtocolLog.Level.WARN, "Skipping ${category.name} refresh (${failure.kind}): ${failure.message}")
+                    lastNonFatal = e
+                }
+            }
+            if (!firstSuccess && lastNonFatal != null) {
+                throw lastNonFatal
             }
             CommandResult.Done
         }

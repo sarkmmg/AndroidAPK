@@ -64,6 +64,10 @@ class TeslaBleEngine(private val context: Context) {
     private var controllerObserveJob: Job? = null
     private var scanJob: Job? = null
     private var activeVin: String = ""
+    @Volatile
+    private var autoTelemetrySyncedForLink: Boolean = false
+    @Volatile
+    private var autoConnectAttempted: Boolean = false
 
     private val _connectionState = MutableStateFlow(BleConnectionState.DISCONNECTED)
     val connectionState: StateFlow<BleConnectionState> = _connectionState.asStateFlow()
@@ -219,12 +223,43 @@ class TeslaBleEngine(private val context: Context) {
                         if (paired == true) {
                             _enrollmentState.value = EnrollmentState.ENROLLED
                             _sessionReady.value = true
-                            ctrl.refresh(TELEMETRY_CATEGORIES, wake = false)
+                            autoTelemetrySyncedForLink = true
+                            ctrl.refreshBodyState()
+                            val refreshRes = ctrl.refresh(TELEMETRY_CATEGORIES, wake = false)
+                            if (refreshRes is CommandOutcome.Failure && refreshRes.kind != FailureKind.ASLEEP) {
+                                _lastError.value = refreshRes.message
+                            }
                         }
                     }
                     is CommandOutcome.Failure -> {
                         _lastError.value = outcome.message
                     }
+                }
+            }
+        }
+    }
+
+    fun autoConnectIfRemembered(vin: String) {
+        if (autoConnectAttempted) return
+        val normalized = vin.trim().uppercase(Locale.US)
+        if (!VinUtils.isValidVin(normalized)) return
+        if (!BlePermissions.canConnect(context) || !BlePermissions.isBluetoothOn(context)) return
+        val savedAddress = profileStore.find(normalized)?.bleAddress ?: return
+        if (_connectionState.value == BleConnectionState.CONNECTED || _connectionState.value == BleConnectionState.CONNECTING) {
+            return
+        }
+        autoConnectAttempted = true
+        setActiveVin(normalized)
+        scope.launch {
+            val ctrl = ensureController(normalized)
+            diagnosticsLog.info("Auto-connecting to remembered vehicle $savedAddress")
+            if (ctrl.connect() is CommandOutcome.Success) {
+                if (ctrl.checkPaired() == true) {
+                    _enrollmentState.value = EnrollmentState.ENROLLED
+                    _sessionReady.value = true
+                    autoTelemetrySyncedForLink = true
+                    ctrl.refreshBodyState()
+                    ctrl.refresh(TELEMETRY_CATEGORIES, wake = false)
                 }
             }
         }
@@ -259,6 +294,8 @@ class TeslaBleEngine(private val context: Context) {
                         if (paired == true) {
                             _enrollmentState.value = EnrollmentState.ENROLLED
                             _sessionReady.value = true
+                            autoTelemetrySyncedForLink = true
+                            ctrl.refreshBodyState()
                             ctrl.refresh(TELEMETRY_CATEGORIES, wake = false)
                         }
                     }
@@ -443,9 +480,26 @@ class TeslaBleEngine(private val context: Context) {
             }
         }
 
+        if (state.link == LinkStatus.DISCONNECTED) {
+            autoTelemetrySyncedForLink = false
+        }
+
         if (state.keyPaired == true) {
             _sessionReady.value = true
             _enrollmentState.value = EnrollmentState.ENROLLED
+            if (!autoTelemetrySyncedForLink &&
+                state.link == LinkStatus.CONNECTED &&
+                (state.snapshot.charge == null || state.snapshot.climate == null)
+            ) {
+                autoTelemetrySyncedForLink = true
+                val targetVin = activeVin
+                if (VinUtils.isValidVin(targetVin)) {
+                    scope.launch {
+                        val ctrl = ensureController(targetVin)
+                        ctrl.refresh(TELEMETRY_CATEGORIES, wake = false)
+                    }
+                }
+            }
         } else if (state.keyPaired == false && _enrollmentState.value == EnrollmentState.ENROLLED) {
             _sessionReady.value = false
             _enrollmentState.value = EnrollmentState.NOT_ENROLLED
@@ -508,7 +562,8 @@ class TeslaBleEngine(private val context: Context) {
             StateCategory.CLOSURES,
             StateCategory.DRIVE,
             StateCategory.TIRE_PRESSURE,
-            StateCategory.SOFTWARE_UPDATE
+            StateCategory.SOFTWARE_UPDATE,
+            StateCategory.CHARGE_SCHEDULE
         )
     }
 }
