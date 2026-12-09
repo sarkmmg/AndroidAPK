@@ -30,7 +30,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.teslakey.companion.R
+import com.teslakey.companion.ble.VehicleClosureState
 import com.teslakey.companion.telemetry.FirebaseTelemetryPayload
+import com.teslakey.companion.ui.components.TeslaVehicleSchematicCard
 import com.teslakey.companion.ui.theme.AmberWarning
 import com.teslakey.companion.ui.theme.EmeraldNominal
 import com.teslakey.companion.ui.theme.HairlineBorder
@@ -39,15 +41,19 @@ import com.teslakey.companion.ui.theme.TeslaCrimson
 import com.teslakey.companion.ui.theme.TextPrimary
 import com.teslakey.companion.ui.theme.TextSecondary
 import io.github.teslablecontrol.core.VehicleSnapshot
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
 fun TelemetryScreen(
+    vin: String,
     telemetry: FirebaseTelemetryPayload?,
     snapshot: VehicleSnapshot,
+    closureState: VehicleClosureState,
     isAsleep: Boolean,
     isSyncing: Boolean,
     errorMessage: String?,
+    firebaseSyncStatus: String?,
     onSyncNow: (wake: Boolean) -> Unit
 ) {
     Column(
@@ -72,9 +78,11 @@ fun TelemetryScreen(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = stringResource(R.string.ble_live_badge),
+                    text = firebaseSyncStatus ?: stringResource(R.string.ble_live_badge),
                     style = MaterialTheme.typography.labelSmall,
-                    color = EmeraldNominal
+                    color = EmeraldNominal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Button(
@@ -101,6 +109,18 @@ fun TelemetryScreen(
                 }
             }
         }
+
+        // Visual Car Schematic right at top of Telemetry
+        TeslaVehicleSchematicCard(
+            vin = vin,
+            snapshot = snapshot,
+            telemetry = telemetry,
+            locked = telemetry?.locked ?: closureState.locked,
+            frunkOpen = snapshot.isFrunkOpen ?: closureState.frunkOpen,
+            trunkOpen = snapshot.isTrunkOpen ?: closureState.trunkOpen,
+            chargePortOpen = snapshot.isChargePortOpen ?: closureState.chargePortOpen,
+            isAsleep = isAsleep
+        )
 
         if (isAsleep) {
             Surface(
@@ -186,14 +206,22 @@ fun TelemetryScreen(
                 )
             }
 
-            snapshot.isClimateOn?.let { climateOn ->
-                Surface(
-                    color = SurfaceCard,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, HairlineBorder)
+            // Detailed Climate Telemetry
+            val climate = snapshot.climate
+            Surface(
+                color = SurfaceCard,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, HairlineBorder)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val climateOn = snapshot.isClimateOn == true
+                    val targetC = snapshot.driverTempSetting?.roundToInt()
+                    val stateStr = stringResource(if (climateOn) R.string.state_on else R.string.state_off)
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -203,8 +231,6 @@ fun TelemetryScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = TextPrimary
                         )
-                        val targetC = snapshot.driverTempSetting?.roundToInt()
-                        val stateStr = stringResource(if (climateOn) R.string.state_on else R.string.state_off)
                         Text(
                             text = if (targetC != null) "$stateStr · $targetC°C" else stateStr,
                             fontFamily = FontFamily.Monospace,
@@ -212,9 +238,28 @@ fun TelemetryScreen(
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
+                    if (climate != null) {
+                        val onStr = stringResource(R.string.state_on)
+                        val offStr = stringResource(R.string.state_off)
+                        val defrostText = "${stringResource(R.string.defrost_max)}: ${
+                            if (climate.hasIsFrontDefrosterOn() && climate.isFrontDefrosterOn) onStr else offStr
+                        }"
+                        val wheelText = "${stringResource(R.string.wheel_heater)}: ${
+                            if (climate.hasSteeringWheelHeater() && climate.steeringWheelHeater) onStr else offStr
+                        }"
+                        val fanText = if (climate.hasFanStatus()) " · ${climate.fanStatus}" else ""
+                        Text(
+                            text = "$defrostText · $wheelText$fanText",
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
                 }
             }
 
+            // Detailed Charging Telemetry
+            val charge = snapshot.charge
             Surface(
                 color = SurfaceCard,
                 shape = RoundedCornerShape(16.dp),
@@ -222,7 +267,7 @@ fun TelemetryScreen(
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.charging_label),
@@ -233,13 +278,29 @@ fun TelemetryScreen(
                     Text(
                         text = "${telemetry.charging.state} · ${telemetry.charging.powerKw} kW · ${telemetry.charging.minutesToFull}m · ${telemetry.charging.limit}%",
                         fontFamily = FontFamily.Monospace,
-                        color = TextSecondary,
+                        color = TextPrimary,
                         style = MaterialTheme.typography.bodyMedium
                     )
+                    if (charge != null) {
+                        val volts = if (charge.hasChargerVoltage()) "${charge.chargerVoltage}V" else "—V"
+                        val amps = if (charge.hasChargerActualCurrent()) "${charge.chargerActualCurrent}A"
+                        else if (charge.hasChargeCurrentRequest()) "${charge.chargeCurrentRequest}A" else "—A"
+                        val addedKwh = if (charge.hasChargeEnergyAdded()) String.format(Locale.US, "+%.1f kWh", charge.chargeEnergyAdded) else ""
+                        val schedStr = if (charge.hasScheduledChargingStartTimeMinutes() && charge.hasScheduledChargingPending() && charge.scheduledChargingPending) {
+                            val m = charge.scheduledChargingStartTimeMinutes
+                            " · ${String.format(Locale.US, "%02d:%02d", m / 60, m % 60)}"
+                        } else ""
+                        Text(
+                            text = "$volts · $amps ${if (addedKwh.isNotEmpty()) "· $addedKwh" else ""}$schedStr",
+                            fontFamily = FontFamily.Monospace,
+                            color = TextSecondary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
 
-            // Security & Closures (live from VCSEC BodyControllerState + ClosuresState)
+            // Security & Closures
             Surface(
                 color = SurfaceCard,
                 shape = RoundedCornerShape(16.dp),
@@ -291,38 +352,6 @@ fun TelemetryScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
-                }
-            }
-
-            Surface(
-                color = SurfaceCard,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, HairlineBorder)
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.tires_label),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("FL ${telemetry.tires.fl} bar", fontFamily = FontFamily.Monospace, color = TextPrimary)
-                        Text("FR ${telemetry.tires.fr} bar", fontFamily = FontFamily.Monospace, color = TextPrimary)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("RL ${telemetry.tires.rl} bar", fontFamily = FontFamily.Monospace, color = TextPrimary)
-                        Text("RR ${telemetry.tires.rr} bar", fontFamily = FontFamily.Monospace, color = TextPrimary)
-                    }
                 }
             }
 

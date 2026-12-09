@@ -49,7 +49,7 @@ object VehicleSnapshotMapper {
                 Vehicle.ChargeState.ChargingState.TypeCase.COMPLETE -> "Complete"
                 Vehicle.ChargeState.ChargingState.TypeCase.STOPPED -> "Stopped"
                 Vehicle.ChargeState.ChargingState.TypeCase.DISCONNECTED -> "Disconnected"
-                Vehicle.ChargeState.ChargingState.TypeCase.NO_POWER -> "No Power"
+                Vehicle.ChargeState.ChargingState.TypeCase.NOPOWER -> "No Power"
                 Vehicle.ChargeState.ChargingState.TypeCase.CALIBRATING -> "Calibrating"
                 else -> "Unknown"
             }

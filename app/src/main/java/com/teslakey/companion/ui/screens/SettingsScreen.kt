@@ -42,7 +42,6 @@ import com.teslakey.companion.data.LocaleHelper
 import com.teslakey.companion.ui.theme.EmeraldNominal
 import com.teslakey.companion.ui.theme.HairlineBorder
 import com.teslakey.companion.ui.theme.SurfaceCard
-import com.teslakey.companion.ui.theme.SurfaceElevated
 import com.teslakey.companion.ui.theme.TeslaCrimson
 import com.teslakey.companion.ui.theme.TextPrimary
 import com.teslakey.companion.ui.theme.TextSecondary
@@ -51,10 +50,8 @@ import com.teslakey.companion.ui.theme.TextSecondary
 fun SettingsScreen(
     config: BridgeConfig,
     currentLanguage: String,
-    authError: String?,
     publicKeyPem: String?,
     onChangeLanguage: (String) -> Unit,
-    onGoogleSignIn: () -> Unit,
     onClearWebCache: () -> Unit,
     onResetBleKey: () -> Unit,
     onSaveConfig: (BridgeConfig) -> Unit,
@@ -62,14 +59,15 @@ fun SettingsScreen(
 ) {
     val clipboardManager = LocalClipboardManager.current
     var serverUrl by remember(config) { mutableStateOf(config.serverBaseUrl) }
-    var googleTokenInput by remember(config) { mutableStateOf(config.googleAccessToken) }
+    var firebaseUrl by remember(config) { mutableStateOf(config.firebaseDatabaseUrl) }
+    var firebaseAuth by remember(config) { mutableStateOf(config.firebaseAuthToken) }
     var vehicleId by remember(config) { mutableStateOf(config.vehicleId) }
     var vin by remember(config) { mutableStateOf(config.vin) }
     var requireBiometric by remember(config) { mutableStateOf(config.requireBiometricConfirmation) }
     var shareLocationWeb by remember(config) { mutableStateOf(config.shareLocationWithWebShell) }
     var cacheCleared by remember { mutableStateOf(false) }
     var keyCopied by remember { mutableStateOf(false) }
-    val hasGoogleSession = config.googleAccessToken.isNotBlank()
+    var savedBanner by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -112,96 +110,65 @@ fun SettingsScreen(
                     )
                 }
 
-                Surface(
-                    color = SurfaceElevated,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, HairlineBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = stringResource(
-                                if (hasGoogleSession) R.string.google_session_connected
-                                else R.string.google_session_missing
-                            ),
-                            color = if (hasGoogleSession) EmeraldNominal else TextSecondary,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (config.googleUserEmail.isNotBlank()) {
-                            Text(
-                                text = listOf(config.googleUserName, config.googleUserEmail)
-                                    .filter { it.isNotBlank() }
-                                    .joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextPrimary
-                            )
-                        }
-                        Button(
-                            onClick = onGoogleSignIn,
-                            colors = ButtonDefaults.buttonColors(containerColor = TeslaCrimson),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(stringResource(R.string.google_sign_in_button), fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-
-                if (!authError.isNullOrBlank()) {
-                    Surface(
-                        color = TeslaCrimson.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, TeslaCrimson.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = authError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextPrimary,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
-                }
-
                 OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = { serverUrl = it },
-                    label = { Text(stringResource(R.string.server_api_label)) },
+                    value = firebaseUrl,
+                    onValueChange = {
+                        firebaseUrl = it
+                        savedBanner = false
+                    },
+                    label = { Text(stringResource(R.string.firebase_rtdb_label)) },
+                    placeholder = { Text(stringResource(R.string.firebase_rtdb_hint)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text(
-                    text = stringResource(R.string.server_proxy_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-
                 OutlinedTextField(
-                    value = googleTokenInput,
-                    onValueChange = { googleTokenInput = it },
-                    label = { Text(stringResource(R.string.google_token_label)) },
+                    value = firebaseAuth,
+                    onValueChange = {
+                        firebaseAuth = it
+                        savedBanner = false
+                    },
+                    label = { Text(stringResource(R.string.firebase_auth_label)) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                Text(
+                    text = stringResource(R.string.firebase_sync_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+
                 OutlinedTextField(
-                    value = vehicleId,
-                    onValueChange = { vehicleId = it },
-                    label = { Text(stringResource(R.string.vehicle_id_label)) },
+                    value = serverUrl,
+                    onValueChange = {
+                        serverUrl = it
+                        savedBanner = false
+                    },
+                    label = { Text(stringResource(R.string.server_api_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 OutlinedTextField(
                     value = vin,
-                    onValueChange = { vin = it.uppercase().take(17) },
+                    onValueChange = {
+                        vin = it.uppercase().take(17)
+                        savedBanner = false
+                    },
                     label = { Text(stringResource(R.string.vin_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = vehicleId,
+                    onValueChange = {
+                        vehicleId = it
+                        savedBanner = false
+                    },
+                    label = { Text(stringResource(R.string.vehicle_id_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -225,7 +192,10 @@ fun SettingsScreen(
                     }
                     Switch(
                         checked = shareLocationWeb,
-                        onCheckedChange = { shareLocationWeb = it },
+                        onCheckedChange = {
+                            shareLocationWeb = it
+                            savedBanner = false
+                        },
                         colors = SwitchDefaults.colors(checkedTrackColor = TeslaCrimson)
                     )
                 }
@@ -243,7 +213,10 @@ fun SettingsScreen(
                     )
                     Switch(
                         checked = requireBiometric,
-                        onCheckedChange = { requireBiometric = it },
+                        onCheckedChange = {
+                            requireBiometric = it
+                            savedBanner = false
+                        },
                         colors = SwitchDefaults.colors(checkedTrackColor = TeslaCrimson)
                     )
                 }
@@ -253,19 +226,34 @@ fun SettingsScreen(
                         onSaveConfig(
                             config.copy(
                                 serverBaseUrl = serverUrl.trim().ifBlank { BridgeConfig.DEFAULT_SERVER_URL },
-                                googleAccessToken = googleTokenInput.trim(),
+                                firebaseDatabaseUrl = firebaseUrl.trim().trimEnd('/'),
+                                firebaseAuthToken = firebaseAuth.trim(),
                                 vehicleId = vehicleId.trim(),
                                 vin = vin.trim().uppercase(),
                                 requireBiometricConfirmation = requireBiometric,
                                 shareLocationWithWebShell = shareLocationWeb
                             )
                         )
+                        savedBanner = true
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = TeslaCrimson),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
-                    Text(stringResource(R.string.save_settings), fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (savedBanner) stringResource(R.string.settings_saved_banner)
+                        else stringResource(R.string.save_settings),
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                }
+
+                if (savedBanner) {
+                    Text(
+                        text = stringResource(R.string.settings_saved_banner),
+                        color = EmeraldNominal,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
 
                 if (!publicKeyPem.isNullOrBlank()) {

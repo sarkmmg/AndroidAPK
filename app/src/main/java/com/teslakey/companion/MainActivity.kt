@@ -4,7 +4,6 @@ import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -24,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
-import com.teslakey.companion.auth.GoogleAuthManager
 import com.teslakey.companion.ble.TeslaBleEngine
 import com.teslakey.companion.ble.TeslaBleForegroundService
 import com.teslakey.companion.ble.VinUtils
@@ -47,7 +45,6 @@ class MainActivity : FragmentActivity() {
     private lateinit var prefsRepository: SecurePrefsRepository
     private lateinit var bleEngine: TeslaBleEngine
     private val telemetryRepository = TelemetryBridgeRepository()
-    private val googleAuthManager = GoogleAuthManager()
 
     private var activeDestination by mutableStateOf(TeslaKeyDestination.KEY)
     private var webShellUrl by mutableStateOf(BASE_TESLAMEDIA_URL)
@@ -59,7 +56,8 @@ class MainActivity : FragmentActivity() {
     private var isAsleep by mutableStateOf(false)
     private var isSyncing by mutableStateOf(false)
     private var telemetryError by mutableStateOf<String?>(null)
-    private var authError by mutableStateOf<String?>(null)
+    private var firebaseSyncStatus by mutableStateOf<String?>(null)
+    private var lastFirebaseUploadMs by mutableStateOf(0L)
     private var currentLanguage by mutableStateOf(LocaleHelper.LANG_KA)
 
     override fun attachBaseContext(newBase: Context) {
@@ -78,17 +76,6 @@ class MainActivity : FragmentActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) {
         isBluetoothEnabled = bleEngine.isBluetoothEnabled()
-    }
-
-    private val googleAuthResolutionLauncher = registerForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult()
-    ) { activityResult ->
-        val authResult = googleAuthManager.extractResultFromIntent(this, activityResult.data)
-        if (authResult != null) {
-            completeGoogleAuthResult(authResult)
-        } else {
-            authError = "Google sign-in was cancelled or failed."
-        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -119,7 +106,7 @@ class MainActivity : FragmentActivity() {
             val discoveredCars by bleEngine.discoveredCars.collectAsState()
             val enrollmentState by bleEngine.enrollmentState.collectAsState()
             val closureState by bleEngine.closureState.collectAsState()
-            val activityStage by bleEngine.activityStage.collectAsState()
+            val activityState by bleEngine.activityStage.collectAsState()
             val controllerState by bleEngine.controllerState.collectAsState()
             val bleTelemetry by bleEngine.bleTelemetry.collectAsState()
             val lastBleError by bleEngine.lastError.collectAsState()
@@ -131,6 +118,22 @@ class MainActivity : FragmentActivity() {
                 if (sessionReady && !bridgeConfig.isKeyEnrolled) {
                     bridgeConfig = bridgeConfig.copy(isKeyEnrolled = true)
                     prefsRepository.setKeyEnrolled(true)
+                }
+            }
+
+            // Automatically upload fresh BLE telemetry to Firebase RTDB when configured
+            LaunchedEffect(bleTelemetry, bridgeConfig.firebaseDatabaseUrl) {
+                val payload = bleTelemetry ?: return@LaunchedEffect
+                if (bridgeConfig.firebaseDatabaseUrl.isBlank()) return@LaunchedEffect
+                val now = System.currentTimeMillis()
+                if (now - lastFirebaseUploadMs >= 4_000L) {
+                    lastFirebaseUploadMs = now
+                    val pushResult = telemetryRepository.pushBleTelemetryToFirebase(bridgeConfig, payload)
+                    firebaseSyncStatus = if (pushResult.success) {
+                        getString(R.string.firebase_upload_ok)
+                    } else {
+                        pushResult.errorMessage
+                    }
                 }
             }
 
@@ -147,7 +150,7 @@ class MainActivity : FragmentActivity() {
                     discoveredCars = discoveredCars,
                     enrollmentState = enrollmentState,
                     closureState = closureState,
-                    activityStage = activityStage,
+                    activityStage = activityState?.stage,
                     vehicleSnapshot = controllerState.snapshot,
                     bleTelemetry = bleTelemetry,
                     lastBleError = lastBleError,
@@ -167,7 +170,7 @@ class MainActivity : FragmentActivity() {
                     isVehicleAsleep = isAsleep,
                     isSyncingTelemetry = isSyncing,
                     telemetryError = telemetryError,
-                    authError = authError,
+                    firebaseSyncStatus = firebaseSyncStatus,
                     onVinChange = { updatedVin ->
                         bridgeConfig = bridgeConfig.copy(vin = updatedVin)
                         bleEngine.setActiveVin(updatedVin)
@@ -209,7 +212,7 @@ class MainActivity : FragmentActivity() {
                     },
                     onTrunkWithBiometric = {
                         executeProtectedCommand {
-                            bleEngine.executeCommand("trunk-move")
+                            bleEngine.executeCommand("trunk-open")
                         }
                     },
                     onFrunkWithBiometric = {
@@ -233,19 +236,12 @@ class MainActivity : FragmentActivity() {
                         bleEngine.setActiveVin(updated.vin)
                         prefsRepository.saveBridgeConfig(updated)
                     },
-                    onGoogleSignIn = { triggerGoogleSignIn() },
                     onClearWebCache = { clearWebShellCache() },
                     onResetBleKey = {
                         bleEngine.resetKeyAndClearSessions()
                         bridgeConfig = bridgeConfig.copy(isKeyEnrolled = false)
                         prefsRepository.setKeyEnrolled(false)
                         activeDestination = TeslaKeyDestination.KEY
-                    },
-                    onGoogleAuthTokenSynced = { token ->
-                        if (token.isNotBlank() && token != bridgeConfig.googleAccessToken) {
-                            bridgeConfig = bridgeConfig.copy(googleAccessToken = token)
-                            prefsRepository.saveGoogleAccessToken(token)
-                        }
                     },
                     onSignOut = {
                         bleEngine.resetKeyAndClearSessions()
@@ -255,8 +251,8 @@ class MainActivity : FragmentActivity() {
                         bridgeConfig = BridgeConfig()
                         latestTelemetry = null
                         telemetryError = null
+                        firebaseSyncStatus = null
                         isAsleep = false
-                        authError = null
                         activeDestination = TeslaKeyDestination.KEY
                     }
                 )
@@ -272,48 +268,11 @@ class MainActivity : FragmentActivity() {
         if (hasPermissions && bridgeConfig.passivePhoneKeyEnabled) {
             startConnectedDeviceServiceSafely()
         }
-        val existingSession = bridgeConfig.toGoogleSession()
-        if (bridgeConfig.googleTokenExpiresAt > 0L && existingSession != null && existingSession.isNearExpiry()) {
-            triggerGoogleSignIn(silentOnly = true)
-        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIncomingIntent(intent)
-    }
-
-    private fun triggerGoogleSignIn(silentOnly: Boolean = false) {
-        authError = null
-        googleAuthManager.requestAuthorization(
-            activity = this,
-            resolutionLauncher = if (silentOnly) null else googleAuthResolutionLauncher,
-            onAuthorized = { result -> completeGoogleAuthResult(result) },
-            onError = { err ->
-                if (!silentOnly) {
-                    authError = err
-                }
-            }
-        )
-    }
-
-    private fun completeGoogleAuthResult(result: com.google.android.gms.auth.api.identity.AuthorizationResult) {
-        lifecycleScope.launch {
-            val session = googleAuthManager.completeSessionFromResult(result)
-            if (session != null) {
-                authError = null
-                prefsRepository.saveGoogleAuthSession(session)
-                bridgeConfig = bridgeConfig.copy(
-                    googleAccessToken = session.accessToken,
-                    googleTokenExpiresAt = session.expiresAt,
-                    googleUserName = session.user.name,
-                    googleUserEmail = session.user.email,
-                    googleUserPicture = session.user.picture
-                )
-            } else {
-                authError = "Failed to extract Google access token."
-            }
-        }
     }
 
     private fun clearWebShellCache() {
@@ -410,12 +369,21 @@ class MainActivity : FragmentActivity() {
                     is CommandOutcome.Success -> {
                         bleHandled = true
                         isAsleep = false
+                        val payload = bleEngine.bleTelemetry.value
+                        if (payload != null && bridgeConfig.firebaseDatabaseUrl.isNotBlank()) {
+                            val pushRes = telemetryRepository.pushBleTelemetryToFirebase(bridgeConfig, payload)
+                            firebaseSyncStatus = if (pushRes.success) {
+                                getString(R.string.firebase_upload_ok)
+                            } else {
+                                pushRes.errorMessage
+                            }
+                        }
                     }
                     is CommandOutcome.Failure -> {
                         if (outcome.kind == FailureKind.ASLEEP) {
                             bleHandled = true
                             isAsleep = true
-                        } else if (bridgeConfig.googleAccessToken.isBlank()) {
+                        } else {
                             telemetryError = outcome.message
                         }
                     }
@@ -423,16 +391,17 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            if (bridgeConfig.googleAccessToken.isNotBlank()) {
-                val result = telemetryRepository.pollAndForward(bridgeConfig)
-                if (!bleHandled) {
-                    isAsleep = result.isAsleep
-                    telemetryError = result.errorMessage
-                }
-                if (result.payload != null) {
-                    latestTelemetry = result.payload
+            if (!bleHandled && bridgeConfig.firebaseDatabaseUrl.isNotBlank()) {
+                val remote = telemetryRepository.fetchFromFirebaseRtdb(bridgeConfig)
+                isAsleep = remote.isAsleep
+                if (remote.payload != null) {
+                    latestTelemetry = remote.payload
+                    telemetryError = null
+                } else if (remote.errorMessage != null) {
+                    telemetryError = remote.errorMessage
                 }
             }
+
             isSyncing = false
         }
     }

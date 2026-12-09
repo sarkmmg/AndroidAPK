@@ -41,17 +41,41 @@
     <string name="stage_refreshing">Reading vehicle telemetry…</string>
     <string name="lock_car">Lock</string>
     <string name="unlock_car">Unlock</string>
-    <string name="trunk_toggle">Trunk</string>
+    <string name="trunk_open">Open Trunk</string>
+    <string name="trunk_close">Close Trunk</string>
     <string name="frunk_open">Frunk</string>
-    <string name="wake_car">Wake Vehicle</string>
-    <string name="charge_port_open">Charge Port</string>
+    <string name="frunk_open_badge">FRUNK OPEN</string>
+    <string name="trunk_open_badge">TRUNK OPEN</string>
+    <string name="wake_car">Wake</string>
+    <string name="charge_port_open">Open Port</string>
+    <string name="charge_port_close">Close Port</string>
+    <string name="windows_vent">Vent</string>
+    <string name="windows_close">Close Win</string>
+    <string name="sentry_short">Sentry</string>
+    <string name="climate_control_title">Climate Control</string>
     <string name="climate_on">Climate On</string>
     <string name="climate_off">Climate Off</string>
+    <string name="target_temp_label">Target Temp</string>
+    <string name="apply_action">Set</string>
+    <string name="defrost_max">Max Defrost</string>
+    <string name="wheel_heater">Wheel Heat</string>
+    <string name="seat_driver">Driver Seat</string>
+    <string name="seat_passenger">Pass. Seat</string>
+    <string name="climate_keeper_label">Climate Keeper Mode</string>
+    <string name="keeper_off">Off</string>
+    <string name="keeper_keep">Keep</string>
+    <string name="keeper_dog">Dog</string>
+    <string name="keeper_camp">Camp</string>
+    <string name="charging_control_title">Charging Control</string>
     <string name="charge_start">Start Charge</string>
     <string name="charge_stop">Stop Charge</string>
+    <string name="charge_limit_label">Charge Limit</string>
+    <string name="charge_amps_label">Charging Amps</string>
+    <string name="charge_schedule_label">Scheduled Charge</string>
+    <string name="charge_schedule_set">Set Schedule</string>
+    <string name="charge_schedule_cancel">Cancel Sched.</string>
     <string name="honk_horn">Honk</string>
     <string name="flash_lights">Flash</string>
-    <string name="climate_and_charge_title">Climate, Charging &amp; Utilities</string>
     <string name="passive_mode_title">Auto Unlock / Walk-Away Lock</string>
     <string name="passive_mode_desc">Auto-unlocks when you approach (&gt;= -66 dBm) and auto-locks when you walk away (&lt;= -84 dBm)</string>
     <string name="require_biometric_title">Require PIN / Biometric on Unlock</string>
@@ -73,6 +97,7 @@
     <!-- Telemetry -->
     <string name="telemetry_title">BLE Telemetry</string>
     <string name="ble_live_badge">Direct Offline BLE Link</string>
+    <string name="firebase_upload_ok">BLE Live · Uploaded to Firebase RTDB</string>
     <string name="battery_label">Battery</string>
     <string name="range_label">Range</string>
     <string name="odometer_label">Odometer</string>
@@ -92,6 +117,8 @@
     <string name="state_closed">Closed</string>
     <string name="state_on">On</string>
     <string name="state_off">Off</string>
+    <string name="state_awake">Awake</string>
+    <string name="state_asleep">Asleep</string>
     <string name="tires_label">Tire Pressures (bar)</string>
     <string name="software_label">Software</string>
     <string name="sleep_backoff_notice">Vehicle is asleep — infotainment telemetry skipped so battery stays conserved.</string>
@@ -99,14 +126,13 @@
     <string name="wake_and_sync">Wake &amp; Sync BLE</string>
 
     <!-- Settings & WebShell -->
-    <string name="settings_title">Security &amp; TeslaMedia API</string>
+    <string name="settings_title">Firebase Sync &amp; Settings</string>
     <string name="language_label">App Language</string>
-    <string name="server_api_label">TeslaMedia Backend API</string>
-    <string name="server_proxy_note">Firebase RTDB and Teslemetry run strictly server-side via /api/me/hello and /api/tesla/data. No direct Firebase access or local Teslemetry token is used.</string>
-    <string name="google_session_connected">Google Bearer Session: Active (Encrypted)</string>
-    <string name="google_session_missing">Google Bearer Session: Not signed in</string>
-    <string name="google_sign_in_button">Sign in with Google</string>
-    <string name="google_token_label">Google Access Token (optional override)</string>
+    <string name="firebase_rtdb_label">Firebase RTDB URL (optional telemetry sync)</string>
+    <string name="firebase_rtdb_hint">https://your-project-default-rtdb.firebaseio.com</string>
+    <string name="firebase_auth_label">Firebase DB Secret / Auth Token (optional)</string>
+    <string name="firebase_sync_note">Live telemetry is read offline over BLE with no Google login required. If Firebase RTDB URL is filled, telemetry automatically uploads to /vehicles/&lt;VIN&gt;/telemetry.json.</string>
+    <string name="server_api_label">TeslaMedia Web URL</string>
     <string name="share_location_web_title">Share Foreground Location with TeslaMedia</string>
     <string name="share_location_web_desc">Optional (off by default). Only shares location with teslamedia.onrender.com while the app is open on screen. No background tracking.</string>
     <string name="clear_cache_button">Clear WebView Cache</string>
@@ -117,9 +143,10 @@
     <string name="app_version_label">App Version: %1$s</string>
     <string name="vehicle_id_label">Vehicle ID (optional)</string>
     <string name="save_settings">Save Encrypted</string>
-    <string name="sign_out">Sign Out &amp; Wipe Data</string>
+    <string name="settings_saved_banner">Saved cleanly.</string>
+    <string name="sign_out">Wipe Data &amp; Reset</string>
     <string name="service_notification_title">TeslaKey BLE Service Active</string>
-    <string name="service_notification_text">Connected device monitor &amp; TeslaMedia bridge</string>
+    <string name="service_notification_text">BLE Phone-Key &amp; proximity monitor</string>
     <string name="push_channel_name">TeslaMedia Notifications</string>
     <string name="webshell_loading">Loading TeslaMedia…</string>
     <string name="webshell_offline_title">Unable to reach TeslaMedia</string>

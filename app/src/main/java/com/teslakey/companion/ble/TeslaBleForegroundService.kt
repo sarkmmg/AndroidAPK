@@ -14,25 +14,18 @@ import androidx.core.app.NotificationCompat
 import com.teslakey.companion.MainActivity
 import com.teslakey.companion.R
 import com.teslakey.companion.data.LocaleHelper
-import com.teslakey.companion.data.SecurePrefsRepository
-import com.teslakey.companion.telemetry.TelemetryBridgeRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 /**
  * Foreground service (connectedDevice) that maintains BLE presence for optional passive
- * phone-key mode (OFF by default) and runs the 60s sleep-aware telemetry bridge.
+ * phone-key proximity monitor.
  */
 class TeslaBleForegroundService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var telemetryLoopJob: Job? = null
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.wrapContext(newBase))
@@ -53,12 +46,9 @@ class TeslaBleForegroundService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
         } catch (_: Exception) {
-            // Android 14/15 may throw ForegroundServiceStartNotAllowedException or SecurityException
-            // if BLUETOOTH_CONNECT is missing or app transitioned from background.
             stopSelf()
             return
         }
-        startTelemetryPollingLoop()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -72,33 +62,8 @@ class TeslaBleForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        telemetryLoopJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
-    }
-
-    private fun startTelemetryPollingLoop() {
-        val prefs = SecurePrefsRepository(applicationContext)
-        val repository = TelemetryBridgeRepository()
-        var currentIntervalMs = BASE_POLL_INTERVAL_MS
-
-        telemetryLoopJob = serviceScope.launch {
-            while (isActive) {
-                val config = prefs.loadBridgeConfig()
-                if (config.googleAccessToken.isNotBlank()) {
-                    val result = repository.pollAndForward(config)
-                    // Back off up to 10 minutes when asleep; NEVER wake the car.
-                    currentIntervalMs = if (result.isAsleep) {
-                        (currentIntervalMs * 2).coerceAtMost(MAX_SLEEP_BACKOFF_MS)
-                    } else {
-                        BASE_POLL_INTERVAL_MS
-                    }
-                } else {
-                    currentIntervalMs = BASE_POLL_INTERVAL_MS
-                }
-                delay(currentIntervalMs)
-            }
-        }
     }
 
     private fun createNotificationChannel() {
@@ -133,8 +98,6 @@ class TeslaBleForegroundService : Service() {
     companion object {
         private const val CHANNEL_ID = "teslakey_connected_device"
         private const val NOTIFICATION_ID = 2110
-        private const val BASE_POLL_INTERVAL_MS = 60_000L
-        private const val MAX_SLEEP_BACKOFF_MS = 600_000L
         const val ACTION_STOP = "com.teslakey.companion.action.STOP_SERVICE"
     }
 }

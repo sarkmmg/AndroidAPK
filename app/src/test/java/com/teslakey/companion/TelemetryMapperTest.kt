@@ -1,8 +1,10 @@
 package com.teslakey.companion
 
+import com.teslakey.companion.telemetry.TelemetryBridgeRepository
 import com.teslakey.companion.telemetry.TelemetryMapper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -59,6 +61,8 @@ class TelemetryMapperTest {
         assertEquals(2.9, payload.tires.rr, 0.01)
         assertEquals("2025.2.6", payload.software)
         assertEquals(1733400000000L, payload.updatedAt)
+        val encoded = TelemetryMapper.encodePayloadJson(payload)
+        assertTrue(encoded.contains("\"battery\":78"))
     }
 
     @Test
@@ -66,5 +70,14 @@ class TelemetryMapperTest {
         assertTrue(TelemetryMapper.isVehicleAsleep("""{"response":{"state":"asleep"}}"""))
         assertTrue(TelemetryMapper.isVehicleAsleep("""{"state":"offline"}"""))
         assertFalse(TelemetryMapper.isVehicleAsleep("""{"response":{"state":"online"}}"""))
+    }
+
+    @Test
+    fun `buildFirebaseTelemetryEndpoint formats RTDB path and ignores non-https URLs`() {
+        assertNull(TelemetryBridgeRepository.buildFirebaseTelemetryEndpoint("http://insecure.firebaseio.com", "5YJYGDEF1LF009721"))
+        assertEquals(
+            "https://demo-rtdb.firebaseio.com/vehicles/5YJYGDEF1LF009721/telemetry.json",
+            TelemetryBridgeRepository.buildFirebaseTelemetryEndpoint("https://demo-rtdb.firebaseio.com/", "5yjygdef1lf009721")
+        )
     }
 }

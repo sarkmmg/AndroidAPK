@@ -41,17 +41,41 @@
     <string name="stage_refreshing">ტელემეტრიის წაკითხვა…</string>
     <string name="lock_car">ჩაკეტვა</string>
     <string name="unlock_car">გაღება</string>
-    <string name="trunk_toggle">საბარგული</string>
+    <string name="trunk_open">საბარგ. გაღება</string>
+    <string name="trunk_close">საბარგ. დაკეტვა</string>
     <string name="frunk_open">წინა კაპოტი</string>
+    <string name="frunk_open_badge">კაპოტი ღიაა</string>
+    <string name="trunk_open_badge">საბარგული ღიაა</string>
     <string name="wake_car">გაღვიძება</string>
-    <string name="charge_port_open">დამტენის პორტი</string>
+    <string name="charge_port_open">პორტის გაღება</string>
+    <string name="charge_port_close">პორტის დახურვა</string>
+    <string name="windows_vent">განიავება</string>
+    <string name="windows_close">ფანჯ. დაკეტვა</string>
+    <string name="sentry_short">Sentry</string>
+    <string name="climate_control_title">კლიმატ-კონტროლი</string>
     <string name="climate_on">კლიმატის ჩართვა</string>
     <string name="climate_off">კლიმატის გამორთვა</string>
+    <string name="target_temp_label">ტემპერატურა</string>
+    <string name="apply_action">დაყენება</string>
+    <string name="defrost_max">მაქს. გათბობა</string>
+    <string name="wheel_heater">საჭის გათბობა</string>
+    <string name="seat_driver">მძღ. სავარძ.</string>
+    <string name="seat_passenger">მგზ. სავარძ.</string>
+    <string name="climate_keeper_label">კლიმატის რეჟიმი</string>
+    <string name="keeper_off">გამორთ.</string>
+    <string name="keeper_keep">შენარჩ.</string>
+    <string name="keeper_dog">ძაღლი</string>
+    <string name="keeper_camp">კემპ.</string>
+    <string name="charging_control_title">დამტენის მართვა</string>
     <string name="charge_start">დატენვის დაწყება</string>
     <string name="charge_stop">დატენვის შეჩერება</string>
+    <string name="charge_limit_label">დატენვის ლიმიტი</string>
+    <string name="charge_amps_label">ამპერაჟი (A)</string>
+    <string name="charge_schedule_label">დატენვის დრო</string>
+    <string name="charge_schedule_set">დროის დაყენება</string>
+    <string name="charge_schedule_cancel">გაუქმება</string>
     <string name="honk_horn">სიგნალი</string>
     <string name="flash_lights">ფარები</string>
-    <string name="climate_and_charge_title">კლიმატი, დატენვა და სხვა</string>
     <string name="passive_mode_title">ავტომატური გაღება / ჩაკეტვა</string>
     <string name="passive_mode_desc">მიახლოებისას გაიღება (&gt;= -66 dBm) და დაშორებისას ჩაიკეტება (&lt;= -84 dBm)</string>
     <string name="require_biometric_title">ტელეფონის PIN/ბიომეტრია გაღებაზე</string>
@@ -73,6 +97,7 @@
     <!-- ტელემეტრია -->
     <string name="telemetry_title">BLE ტელემეტრია</string>
     <string name="ble_live_badge">პირდაპირი BLE კავშირი</string>
+    <string name="firebase_upload_ok">BLE აქტიურია · აიტვირთა Firebase-ში</string>
     <string name="battery_label">ბატარეა</string>
     <string name="range_label">მარაგი</string>
     <string name="odometer_label">გარბენი</string>
@@ -92,6 +117,8 @@
     <string name="state_closed">დახურული</string>
     <string name="state_on">ჩართული</string>
     <string name="state_off">გამორთული</string>
+    <string name="state_awake">გაღვიძებული</string>
+    <string name="state_asleep">სძინავს</string>
     <string name="tires_label">საბურავების წნევა (ბარი)</string>
     <string name="software_label">პროგრამული ვერსია</string>
     <string name="sleep_backoff_notice">ავტომობილს სძინავს — ბატარეის დაზოგვისთვის სრული ტელემეტრია არ წაკითხულა.</string>
@@ -99,14 +126,13 @@
     <string name="wake_and_sync">გაღვიძება და BLE წაკითხვა</string>
 
     <!-- პარამეტრები და WebShell -->
-    <string name="settings_title">უსაფრთხოება და TeslaMedia API</string>
+    <string name="settings_title">Firebase და პარამეტრები</string>
     <string name="language_label">აპლიკაციის ენა</string>
-    <string name="server_api_label">TeslaMedia სერვერის API</string>
-    <string name="server_proxy_note">Firebase RTDB და Teslemetry მუშაობს მხოლოდ სერვერზე (/api/me/hello და /api/tesla/data). აპი პირდაპირ არ უკავშირდება Firebase-ს და არ ინახავს Teslemetry ტოკენს.</string>
-    <string name="google_session_connected">Google Bearer სესია: აქტიურია (დაშიფრული)</string>
-    <string name="google_session_missing">Google Bearer სესია: არ არის შესული</string>
-    <string name="google_sign_in_button">Google-ით შესვლა</string>
-    <string name="google_token_label">Google Access ტოკენი (არასავალდებულო)</string>
+    <string name="firebase_rtdb_label">Firebase RTDB მისამართი (ტელემეტრიის ასატვირთად)</string>
+    <string name="firebase_rtdb_hint">https://your-project-default-rtdb.firebaseio.com</string>
+    <string name="firebase_auth_label">Firebase Auth ტოკენი / Secret (არასავალდებულო)</string>
+    <string name="firebase_sync_note">ტელემეტრია იკითხება პირდაპირ მანქანიდან BLE-ით Google-ის გარეშე. თუ Firebase მისამართს მიუთითებთ, მონაცემები აიტვირთება /vehicles/&lt;VIN&gt;/telemetry.json-ში.</string>
+    <string name="server_api_label">TeslaMedia ვებ-მისამართი</string>
     <string name="share_location_web_title">მდებარეობის გაზიარება TeslaMedia-სთან (წინა ფონზე)</string>
     <string name="share_location_web_desc">არასავალდებულოა (ნაგულისხმევად გამორთულია). მდებარეობა გადაეცემა teslamedia.onrender.com-ს მხოლოდ აპის გახსნისას, ფონური თვალთვალის გარეშე.</string>
     <string name="clear_cache_button">WebView ქეშის გასუფთავება</string>
@@ -117,9 +143,10 @@
     <string name="app_version_label">აპის ვერსია: %1$s</string>
     <string name="vehicle_id_label">ავტომობილის ID (არასავალდებულო)</string>
     <string name="save_settings">დაშიფრულად შენახვა</string>
+    <string name="settings_saved_banner">შენახულია.</string>
     <string name="sign_out">გასვლა და მონაცემების წაშლა</string>
     <string name="service_notification_title">TeslaKey BLE სერვისი აქტიურია</string>
-    <string name="service_notification_text">დაკავშირებული მოწყობილობის და TeslaMedia-ს მონიტორი</string>
+    <string name="service_notification_text">BLE გასაღების და სიახლოვის მონიტორი</string>
     <string name="push_channel_name">TeslaMedia შეტყობინებები</string>
     <string name="webshell_loading">TeslaMedia იტვირთება…</string>
     <string name="webshell_offline_title">კავშირი ვერ დამყარდა</string>

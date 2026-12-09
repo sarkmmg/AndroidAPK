@@ -71,7 +71,7 @@ fun TeslaKeyApp(
     isVehicleAsleep: Boolean,
     isSyncingTelemetry: Boolean,
     telemetryError: String?,
-    authError: String?,
+    firebaseSyncStatus: String?,
     onVinChange: (String) -> Unit,
     onRequestPermissions: () -> Unit,
     onOpenAppSettings: () -> Unit,
@@ -94,10 +94,8 @@ fun TeslaKeyApp(
     onTogglePassivePhoneKey: (Boolean) -> Unit,
     onSyncTelemetryNow: (Boolean) -> Unit,
     onSaveConfig: (BridgeConfig) -> Unit,
-    onGoogleSignIn: () -> Unit,
     onClearWebCache: () -> Unit,
     onResetBleKey: () -> Unit,
-    onGoogleAuthTokenSynced: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
     val isVehicleConfirmed = sessionReady || config.isKeyEnrolled
@@ -187,6 +185,8 @@ fun TeslaKeyApp(
                     enrollmentState = enrollmentState,
                     closureState = closureState,
                     activityStage = activityStage,
+                    vehicleSnapshot = vehicleSnapshot,
+                    telemetry = mergedTelemetry,
                     passivePhoneKeyEnabled = config.passivePhoneKeyEnabled,
                     lastError = lastBleError,
                     currentRssi = currentRssi,
@@ -216,27 +216,25 @@ fun TeslaKeyApp(
                     onTogglePassivePhoneKey = onTogglePassivePhoneKey
                 )
                 TeslaKeyDestination.TELEMETRY -> TelemetryScreen(
+                    vin = config.vin,
                     telemetry = mergedTelemetry,
                     snapshot = vehicleSnapshot,
+                    closureState = closureState,
                     isAsleep = effectiveAsleep,
                     isSyncing = isSyncingTelemetry,
                     errorMessage = telemetryError,
+                    firebaseSyncStatus = firebaseSyncStatus,
                     onSyncNow = onSyncTelemetryNow
                 )
                 TeslaKeyDestination.WEBSHELL -> WebShellScreen(
                     targetUrl = webShellUrl,
-                    googleSession = config.toGoogleSession(),
-                    shareLocationWithWebShell = config.shareLocationWithWebShell,
-                    onGoogleSignInClick = onGoogleSignIn,
-                    onGoogleAuthTokenSynced = onGoogleAuthTokenSynced
+                    shareLocationWithWebShell = config.shareLocationWithWebShell
                 )
                 TeslaKeyDestination.SETTINGS -> SettingsScreen(
                     config = config,
                     currentLanguage = currentLanguage,
-                    authError = authError,
                     publicKeyPem = publicKeyPem,
                     onChangeLanguage = onChangeLanguage,
-                    onGoogleSignIn = onGoogleSignIn,
                     onClearWebCache = onClearWebCache,
                     onResetBleKey = onResetBleKey,
                     onSaveConfig = onSaveConfig,

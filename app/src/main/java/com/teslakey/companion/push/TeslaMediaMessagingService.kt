@@ -21,15 +21,12 @@ import com.teslakey.companion.R
 /**
  * Firebase Cloud Messaging receiver for TeslaMedia push notifications.
  *
- * NOTE: Does NOT connect directly to Firebase Realtime Database.
  * Only registers an FCM push token (when google-services.json is configured) and shows notifications.
  */
 class TeslaMediaMessagingService : FirebaseMessagingService() {
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
-        // TODO: Send FCM token to POST https://teslamedia.onrender.com/api/me/push-token
-        // with Authorization: Bearer <Google access token> once the server endpoint is implemented.
     }
 
     override fun onMessageReceived(message: RemoteMessage) {

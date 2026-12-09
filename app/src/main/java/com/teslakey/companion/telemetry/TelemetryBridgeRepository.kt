@@ -1,6 +1,5 @@
 package com.teslakey.companion.telemetry
 
-import android.net.Uri
 import com.teslakey.companion.data.BridgeConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -8,6 +7,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.URI
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 data class BridgeSyncResult(
@@ -17,16 +20,18 @@ data class BridgeSyncResult(
     val errorMessage: String? = null
 )
 
+data class FirebasePushResult(
+    val success: Boolean,
+    val uploadedAtMillis: Long = 0L,
+    val errorMessage: String? = null
+)
+
 /**
- * Fetches vehicle telemetry exclusively through TeslaMedia's backend API:
- * - POST https://teslamedia.onrender.com/api/me/hello (session, config & consent; falls back to GET)
- * - GET https://teslamedia.onrender.com/api/tesla/data (server-side Teslemetry proxy)
+ * Optional Firebase Realtime Database bridge for live BLE telemetry:
+ * - Pushes direct BLE telemetry snapshots via REST PUT to <firebaseUrl>/vehicles/<VIN>/telemetry.json
+ * - Reads remote telemetry snapshots via REST GET when configured and away from BLE range
  *
- * Security rules:
- * - NEVER connects directly to Firebase RTDB (rules are .read:false, .write:false).
- * - NEVER stores or sends a Teslemetry API token from the mobile client.
- * - Sends the user's Google OAuth access token ONLY to https://teslamedia.onrender.com/api/...
- * - NEVER logs Authorization headers or tokens.
+ * Works with zero Google OAuth login. Never logs Firebase auth tokens or secrets.
  */
 class TelemetryBridgeRepository(
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -34,91 +39,69 @@ class TelemetryBridgeRepository(
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 ) {
-    suspend fun pollAndForward(config: BridgeConfig): BridgeSyncResult = withContext(Dispatchers.IO) {
-        val token = config.googleAccessToken.trim()
-        if (token.isEmpty()) {
-            return@withContext BridgeSyncResult(
-                success = false,
-                errorMessage = "Sign in with Google first (Media or Settings tab) to authorize API access."
-            )
-        }
+    suspend fun pushBleTelemetryToFirebase(
+        config: BridgeConfig,
+        payload: FirebaseTelemetryPayload
+    ): FirebasePushResult = withContext(Dispatchers.IO) {
+        val endpoint = buildFirebaseTelemetryEndpoint(
+            firebaseUrl = config.firebaseDatabaseUrl,
+            vin = config.vin,
+            vehicleId = config.vehicleId,
+            authToken = config.firebaseAuthToken
+        ) ?: return@withContext FirebasePushResult(
+            success = false,
+            errorMessage = "Firebase RTDB URL is not configured."
+        )
 
-        val parsedBase = Uri.parse(config.serverBaseUrl)
-        if (parsedBase.scheme != "https" || parsedBase.host != ALLOWED_API_HOST) {
-            return@withContext BridgeSyncResult(
-                success = false,
-                errorMessage = "Invalid TeslaMedia API host."
-            )
-        }
-
-        val baseUrl = "https://$ALLOWED_API_HOST"
-
-        // 1. Verify session & consent via POST /api/me/hello (with GET fallback)
-        val postHelloReq = Request.Builder()
-            .url("$baseUrl/api/me/hello")
-            .addHeader("Authorization", "Bearer $token")
-            .post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
+        val jsonBody = TelemetryMapper.encodePayloadJson(payload)
+        val request = Request.Builder()
+            .url(endpoint)
+            .put(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
         try {
-            var helloCode = client.newCall(postHelloReq).execute().use { it.code }
-            if (helloCode == 404 || helloCode == 405) {
-                val getHelloReq = Request.Builder()
-                    .url("$baseUrl/api/me/hello")
-                    .addHeader("Authorization", "Bearer $token")
-                    .get()
-                    .build()
-                helloCode = client.newCall(getHelloReq).execute().use { it.code }
-            }
-            if (helloCode == 401 || helloCode == 403) {
-                return@withContext BridgeSyncResult(
-                    success = false,
-                    errorMessage = "Google session expired or unauthorized (HTTP $helloCode). Sign in again."
-                )
-            }
-            if (helloCode !in 200..299) {
-                return@withContext BridgeSyncResult(
-                    success = false,
-                    errorMessage = "TeslaMedia /api/me/hello HTTP $helloCode"
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext FirebasePushResult(
+                        success = false,
+                        errorMessage = "Firebase upload HTTP ${response.code}"
+                    )
+                }
+                FirebasePushResult(
+                    success = true,
+                    uploadedAtMillis = System.currentTimeMillis()
                 )
             }
         } catch (_: Exception) {
-            return@withContext BridgeSyncResult(
+            FirebasePushResult(
                 success = false,
-                errorMessage = "Network error contacting TeslaMedia API"
+                errorMessage = "Network error uploading telemetry to Firebase"
             )
         }
+    }
 
-        // 2. Fetch vehicle telemetry through server proxy (/api/tesla/data)
-        val dataUriBuilder = Uri.parse("$baseUrl/api/tesla/data").buildUpon()
-        if (config.vin.isNotBlank()) {
-            dataUriBuilder.appendQueryParameter("vin", config.vin.trim().uppercase())
-        }
-        if (config.vehicleId.isNotBlank()) {
-            dataUriBuilder.appendQueryParameter("vehicleId", config.vehicleId.trim())
-        }
+    suspend fun fetchFromFirebaseRtdb(config: BridgeConfig): BridgeSyncResult = withContext(Dispatchers.IO) {
+        val endpoint = buildFirebaseTelemetryEndpoint(
+            firebaseUrl = config.firebaseDatabaseUrl,
+            vin = config.vin,
+            vehicleId = config.vehicleId,
+            authToken = config.firebaseAuthToken
+        ) ?: return@withContext BridgeSyncResult(
+            success = false,
+            errorMessage = null
+        )
 
-        val dataRequest = Request.Builder()
-            .url(dataUriBuilder.build().toString())
-            .addHeader("Authorization", "Bearer $token")
+        val request = Request.Builder()
+            .url(endpoint)
             .get()
             .build()
 
         val rawBody = try {
-            client.newCall(dataRequest).execute().use { response ->
-                if (response.code == 408) {
-                    return@withContext BridgeSyncResult(success = true, isAsleep = true)
-                }
-                if (response.code == 401 || response.code == 403) {
-                    return@withContext BridgeSyncResult(
-                        success = false,
-                        errorMessage = "Google session unauthorized (HTTP ${response.code})."
-                    )
-                }
+            client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext BridgeSyncResult(
                         success = false,
-                        errorMessage = "TeslaMedia /api/tesla/data HTTP ${response.code}"
+                        errorMessage = "Firebase RTDB HTTP ${response.code}"
                     )
                 }
                 response.body?.string() ?: ""
@@ -126,18 +109,22 @@ class TelemetryBridgeRepository(
         } catch (_: Exception) {
             return@withContext BridgeSyncResult(
                 success = false,
-                errorMessage = "Network error reading /api/tesla/data"
+                errorMessage = "Network error reading Firebase RTDB"
             )
         }
 
-        if (rawBody.isBlank() || TelemetryMapper.isVehicleAsleep(rawBody)) {
+        if (rawBody.isBlank() || rawBody.trim() == "null") {
+            return@withContext BridgeSyncResult(success = true, payload = null)
+        }
+
+        if (TelemetryMapper.isVehicleAsleep(rawBody)) {
             return@withContext BridgeSyncResult(success = true, isAsleep = true)
         }
 
         val mapped = runCatching { TelemetryMapper.mapToFirebasePayload(rawBody) }.getOrElse {
             return@withContext BridgeSyncResult(
                 success = false,
-                errorMessage = "Failed to parse vehicle telemetry response"
+                errorMessage = "Failed to parse Firebase telemetry JSON"
             )
         }
 
@@ -145,6 +132,35 @@ class TelemetryBridgeRepository(
     }
 
     companion object {
-        private const val ALLOWED_API_HOST = "teslamedia.onrender.com"
+        fun buildFirebaseTelemetryEndpoint(
+            firebaseUrl: String,
+            vin: String,
+            vehicleId: String = "",
+            authToken: String = ""
+        ): String? {
+            val cleanBase = firebaseUrl.trim().trimEnd('/')
+            if (cleanBase.isEmpty() || !cleanBase.startsWith("https://")) return null
+
+            val host = runCatching { URI(cleanBase).host.orEmpty() }.getOrDefault("")
+            if (host.isEmpty()) return null
+
+            val cleanPathBase = if (cleanBase.endsWith(".json", ignoreCase = true)) {
+                cleanBase
+            } else {
+                val vehicleKey = vin.trim().uppercase(Locale.US)
+                    .ifEmpty { vehicleId.trim().ifEmpty { "default" } }
+                    .replace(Regex("[^A-Za-z0-9_-]"), "")
+                "$cleanBase/vehicles/$vehicleKey/telemetry.json"
+            }
+
+            val token = authToken.trim()
+            return if (token.isNotEmpty()) {
+                val sep = if ('?' in cleanPathBase) '&' else '?'
+                val encodedToken = URLEncoder.encode(token, StandardCharsets.UTF_8.name())
+                "$cleanPathBase${sep}auth=$encodedToken"
+            } else {
+                cleanPathBase
+            }
+        }
     }
 }

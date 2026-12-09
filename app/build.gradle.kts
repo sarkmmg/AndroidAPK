@@ -82,7 +82,6 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.browser)
-    implementation(libs.play.services.auth)
     implementation(libs.firebase.messaging)
     implementation(libs.androidx.security.crypto)
     implementation(libs.okhttp)
