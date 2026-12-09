@@ -9,7 +9,7 @@
     <string name="nav_settings">პარამ.</string>
 
     <!-- გასაღები და BLE -->
-    <string name="key_title">Tesla გასაღები · BLE</string>
+    <string name="key_title">Tesla გასაღები</string>
     <string name="vin_label">ავტომობილის VIN (17 სიმბოლო)</string>
     <string name="vin_hint">მაგ. 5YJ3E1EA1NF000001</string>
     <string name="ble_expected_name">მოსალოდნელი BLE: %1$s</string>
@@ -27,14 +27,31 @@
     <string name="disconnect_device">გათიშვა</string>
     <string name="enroll_key">გასაღების დამატება</string>
     <string name="enroll_instruction">მანქანის ეკრანზე თავიდან არაფერი გამოჩნდება — მიადეთ და გააჩერეთ Tesla-ს NFC გასაღები ბარათი ცენტრალურ კონსოლზე (ჭიქების სადგამის უკან) ~2 წამით, შემდეგ დაადასტურეთ ეკრანზე.</string>
+    <string name="enroll_instruction_charger">მანქანის ეკრანზე თავიდან არაფერი გამოჩნდება — დადეთ Tesla-ს NFC გასაღები ბარათი უსადენო დამტენის მარცხენა პადზე ~2 წამით, შემდეგ დაადასტურეთ ეკრანზე.</string>
+    <string name="legacy_sx_unsupported">2021 წლამდე Model S და Model X (%1$s) არ უჭერს მხარს BLE გასაღებს.</string>
+    <string name="vin_vehicle_detected">%1$s · BLE მხარდაჭერილია</string>
     <string name="verify_key_status">გასაღების შემოწმება</string>
     <string name="enroll_success">ტელეფონის გასაღები წარმატებით დაემატა.</string>
     <string name="session_status_ready">BLE სესია: აქტიურია</string>
     <string name="session_status_waiting">BLE დაკავშირებულია (გასაღები არ არის დამატებული)</string>
+    <string name="stage_connecting">მიმდინარეობს კავშირი…</string>
+    <string name="stage_securing">დაშიფრული BLE სესიის დამყარება…</string>
+    <string name="stage_waking">ავტომობილის გაღვიძება…</string>
+    <string name="stage_sending">ბრძანების გაგზავნა…</string>
+    <string name="stage_refreshing">ტელემეტრიის წაკითხვა…</string>
     <string name="lock_car">ჩაკეტვა</string>
     <string name="unlock_car">გაღება</string>
     <string name="trunk_toggle">საბარგული</string>
     <string name="frunk_open">წინა კაპოტი</string>
+    <string name="wake_car">გაღვიძება</string>
+    <string name="charge_port_open">დამტენის პორტი</string>
+    <string name="climate_on">კლიმატის ჩართვა</string>
+    <string name="climate_off">კლიმატის გამორთვა</string>
+    <string name="charge_start">დატენვის დაწყება</string>
+    <string name="charge_stop">დატენვის შეჩერება</string>
+    <string name="honk_horn">სიგნალი</string>
+    <string name="flash_lights">ფარები</string>
+    <string name="climate_and_charge_title">კლიმატი, დატენვა და სხვა</string>
     <string name="passive_mode_title">ავტომატური გაღება / ჩაკეტვა</string>
     <string name="passive_mode_desc">მიახლოებისას გაიღება (&gt;= -66 dBm) და დაშორებისას ჩაიკეტება (&lt;= -84 dBm)</string>
     <string name="require_biometric_title">ტელეფონის PIN/ბიომეტრია გაღებაზე</string>
@@ -54,17 +71,32 @@
     <string name="open_app_settings">აპის პარამეტრების გახსნა</string>
 
     <!-- ტელემეტრია -->
-    <string name="telemetry_title">ტელემეტრიის ხიდი</string>
+    <string name="telemetry_title">BLE ტელემეტრია</string>
+    <string name="ble_live_badge">პირდაპირი BLE კავშირი</string>
     <string name="battery_label">ბატარეა</string>
     <string name="range_label">მარაგი</string>
     <string name="odometer_label">გარბენი</string>
     <string name="charging_label">დატენვა</string>
     <string name="cabin_temp_label">სალონი</string>
     <string name="outside_temp_label">გარე</string>
+    <string name="climate_status_label">კლიმატი</string>
+    <string name="closures_status_label">უსაფრთხოება და კარები</string>
+    <string name="frunk_label">წინა კაპოტი</string>
+    <string name="trunk_label">საბარგული</string>
+    <string name="charge_port_label">დამტენის პორტი</string>
+    <string name="windows_label">ფანჯრები</string>
+    <string name="sentry_label">Sentry რეჟიმი</string>
+    <string name="lock_state_locked">ჩაკეტილია</string>
+    <string name="lock_state_unlocked">ღიაა</string>
+    <string name="state_open">ღია</string>
+    <string name="state_closed">დახურული</string>
+    <string name="state_on">ჩართული</string>
+    <string name="state_off">გამორთული</string>
     <string name="tires_label">საბურავების წნევა (ბარი)</string>
     <string name="software_label">პროგრამული ვერსია</string>
-    <string name="sleep_backoff_notice">ავტომობილს სძინავს — გამოკითხვა შენელებულია გაღვიძების გარეშე.</string>
-    <string name="poll_now">სინქრონიზაცია</string>
+    <string name="sleep_backoff_notice">ავტომობილს სძინავს — ბატარეის დაზოგვისთვის სრული ტელემეტრია არ წაკითხულა.</string>
+    <string name="poll_now">BLE განახლება</string>
+    <string name="wake_and_sync">გაღვიძება და BLE წაკითხვა</string>
 
     <!-- პარამეტრები და WebShell -->
     <string name="settings_title">უსაფრთხოება და TeslaMedia API</string>
@@ -79,6 +111,9 @@
     <string name="share_location_web_desc">არასავალდებულოა (ნაგულისხმევად გამორთულია). მდებარეობა გადაეცემა teslamedia.onrender.com-ს მხოლოდ აპის გახსნისას, ფონური თვალთვალის გარეშე.</string>
     <string name="clear_cache_button">WebView ქეშის გასუფთავება</string>
     <string name="cache_cleared_notice">ქეში გასუფთავდა.</string>
+    <string name="copy_public_key_pem">ტელეფონის Public Key-ს კოპირება (PEM)</string>
+    <string name="public_key_copied">Public Key დაკოპირდა.</string>
+    <string name="reset_ble_key">BLE გასაღების ხელახლა გენერაცია</string>
     <string name="app_version_label">აპის ვერსია: %1$s</string>
     <string name="vehicle_id_label">ავტომობილის ID (არასავალდებულო)</string>
     <string name="save_settings">დაშიფრულად შენახვა</string>

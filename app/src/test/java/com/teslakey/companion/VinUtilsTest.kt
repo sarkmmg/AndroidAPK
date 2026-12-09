@@ -30,4 +30,31 @@ class VinUtilsTest {
         assertFalse(VinUtils.isTeslaBleName("Model3"))
         assertFalse(VinUtils.isTeslaBleName(null))
     }
+
+    @Test
+    fun `parseVinInfo detects model year BLE support and NFC card reader location`() {
+        val modelY2020 = VinUtils.parseVinInfo("5YJYGDEF1LF009721")!!
+        assertEquals("Model Y", modelY2020.modelName)
+        assertEquals(2020, modelY2020.modelYear)
+        assertTrue(modelY2020.isBlePhoneKeySupported)
+        assertFalse(modelY2020.usesWirelessChargerNfc)
+
+        val modelY2025 = VinUtils.parseVinInfo("7SAYGDEF1SF000001")!!
+        assertEquals("Model Y", modelY2025.modelName)
+        assertEquals(2025, modelY2025.modelYear)
+        assertTrue(modelY2025.isBlePhoneKeySupported)
+        assertTrue(modelY2025.usesWirelessChargerNfc)
+
+        val legacyModelS = VinUtils.parseVinInfo("5YJSA1E26LF000001")!!
+        assertEquals("Model S", legacyModelS.modelName)
+        assertEquals(2020, legacyModelS.modelYear)
+        assertFalse(legacyModelS.isBlePhoneKeySupported)
+
+        val refreshModelS = VinUtils.parseVinInfo("5YJSA1E26MF000001")!!
+        assertEquals("Model S", refreshModelS.modelName)
+        assertEquals(2021, refreshModelS.modelYear)
+        assertTrue(refreshModelS.isBlePhoneKeySupported)
+        assertTrue(refreshModelS.usesWirelessChargerNfc)
+    }
 }
+

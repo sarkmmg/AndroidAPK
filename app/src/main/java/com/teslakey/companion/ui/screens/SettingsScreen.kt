@@ -28,7 +28,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -50,12 +52,15 @@ fun SettingsScreen(
     config: BridgeConfig,
     currentLanguage: String,
     authError: String?,
+    publicKeyPem: String?,
     onChangeLanguage: (String) -> Unit,
     onGoogleSignIn: () -> Unit,
     onClearWebCache: () -> Unit,
+    onResetBleKey: () -> Unit,
     onSaveConfig: (BridgeConfig) -> Unit,
     onSignOut: () -> Unit
 ) {
+    val clipboardManager = LocalClipboardManager.current
     var serverUrl by remember(config) { mutableStateOf(config.serverBaseUrl) }
     var googleTokenInput by remember(config) { mutableStateOf(config.googleAccessToken) }
     var vehicleId by remember(config) { mutableStateOf(config.vehicleId) }
@@ -63,6 +68,7 @@ fun SettingsScreen(
     var requireBiometric by remember(config) { mutableStateOf(config.requireBiometricConfirmation) }
     var shareLocationWeb by remember(config) { mutableStateOf(config.shareLocationWithWebShell) }
     var cacheCleared by remember { mutableStateOf(false) }
+    var keyCopied by remember { mutableStateOf(false) }
     val hasGoogleSession = config.googleAccessToken.isNotBlank()
 
     Column(
@@ -260,6 +266,31 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Text(stringResource(R.string.save_settings), fontWeight = FontWeight.SemiBold)
+                }
+
+                if (!publicKeyPem.isNullOrBlank()) {
+                    OutlinedButton(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(publicKeyPem))
+                            keyCopied = true
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                    ) {
+                        Text(
+                            text = if (keyCopied) stringResource(R.string.public_key_copied)
+                            else stringResource(R.string.copy_public_key_pem),
+                            color = TextPrimary
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onResetBleKey,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Text(stringResource(R.string.reset_ble_key), color = TextPrimary)
                 }
 
                 OutlinedButton(

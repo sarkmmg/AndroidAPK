@@ -1,5 +1,6 @@
 package com.teslakey.companion.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -33,6 +34,8 @@ import com.teslakey.companion.ui.theme.SurfaceCard
 import com.teslakey.companion.ui.theme.TeslaCrimson
 import com.teslakey.companion.ui.theme.TextPrimary
 import com.teslakey.companion.ui.theme.TextSecondary
+import io.github.teslablecontrol.core.Stage
+import io.github.teslablecontrol.core.VehicleSnapshot
 
 enum class TeslaKeyDestination {
     KEY,
@@ -54,10 +57,14 @@ fun TeslaKeyApp(
     discoveredCars: List<DiscoveredTesla>,
     enrollmentState: EnrollmentState,
     closureState: VehicleClosureState,
+    activityStage: Stage?,
+    vehicleSnapshot: VehicleSnapshot,
+    bleTelemetry: FirebaseTelemetryPayload?,
     lastBleError: String?,
     currentRssi: Int?,
     proximityStatus: String?,
     sessionReady: Boolean,
+    publicKeyPem: String?,
     currentLanguage: String,
     onChangeLanguage: (String) -> Unit,
     telemetry: FirebaseTelemetryPayload?,
@@ -82,85 +89,91 @@ fun TeslaKeyApp(
     onUnlockWithBiometric: () -> Unit,
     onTrunkWithBiometric: () -> Unit,
     onFrunkWithBiometric: () -> Unit,
+    onWakeVehicle: () -> Unit,
+    onExecuteBleCommand: (String, Map<String, String>) -> Unit,
     onTogglePassivePhoneKey: (Boolean) -> Unit,
-    onSyncTelemetryNow: () -> Unit,
+    onSyncTelemetryNow: (Boolean) -> Unit,
     onSaveConfig: (BridgeConfig) -> Unit,
     onGoogleSignIn: () -> Unit,
     onClearWebCache: () -> Unit,
+    onResetBleKey: () -> Unit,
     onGoogleAuthTokenSynced: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
     val isVehicleConfirmed = sessionReady || config.isKeyEnrolled
+    val mergedTelemetry = bleTelemetry ?: telemetry
+    val effectiveAsleep = vehicleSnapshot.isAsleep ?: isVehicleAsleep
+
     Scaffold(
         containerColor = ObsidianBackground,
         bottomBar = {
             if (isVehicleConfirmed) {
                 NavigationBar(containerColor = SurfaceCard) {
-                NavigationBarItem(
-                    selected = activeDestination == TeslaKeyDestination.KEY,
-                    onClick = { onSelectDestination(TeslaKeyDestination.KEY) },
-                    icon = { Icon(Icons.Rounded.Key, contentDescription = null) },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.nav_key),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            fontSize = 9.sp
-                        )
-                    },
-                    colors = navItemColors()
-                )
-                NavigationBarItem(
-                    selected = activeDestination == TeslaKeyDestination.TELEMETRY,
-                    onClick = { onSelectDestination(TeslaKeyDestination.TELEMETRY) },
-                    icon = { Icon(Icons.Rounded.DirectionsCar, contentDescription = null) },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.nav_telemetry),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            fontSize = 9.sp
-                        )
-                    },
-                    colors = navItemColors()
-                )
-                NavigationBarItem(
-                    selected = activeDestination == TeslaKeyDestination.WEBSHELL,
-                    onClick = { onSelectDestination(TeslaKeyDestination.WEBSHELL) },
-                    icon = { Icon(Icons.Rounded.Public, contentDescription = null) },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.nav_webshell),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            fontSize = 9.sp
-                        )
-                    },
-                    colors = navItemColors()
-                )
-                NavigationBarItem(
-                    selected = activeDestination == TeslaKeyDestination.SETTINGS,
-                    onClick = { onSelectDestination(TeslaKeyDestination.SETTINGS) },
-                    icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.nav_settings),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            fontSize = 9.sp
-                        )
-                    },
-                    colors = navItemColors()
-                )
+                    NavigationBarItem(
+                        selected = activeDestination == TeslaKeyDestination.KEY,
+                        onClick = { onSelectDestination(TeslaKeyDestination.KEY) },
+                        icon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.nav_key),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                fontSize = 9.sp
+                            )
+                        },
+                        colors = navItemColors()
+                    )
+                    NavigationBarItem(
+                        selected = activeDestination == TeslaKeyDestination.TELEMETRY,
+                        onClick = { onSelectDestination(TeslaKeyDestination.TELEMETRY) },
+                        icon = { Icon(Icons.Rounded.DirectionsCar, contentDescription = null) },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.nav_telemetry),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                fontSize = 9.sp
+                            )
+                        },
+                        colors = navItemColors()
+                    )
+                    NavigationBarItem(
+                        selected = activeDestination == TeslaKeyDestination.WEBSHELL,
+                        onClick = { onSelectDestination(TeslaKeyDestination.WEBSHELL) },
+                        icon = { Icon(Icons.Rounded.Public, contentDescription = null) },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.nav_webshell),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                fontSize = 9.sp
+                            )
+                        },
+                        colors = navItemColors()
+                    )
+                    NavigationBarItem(
+                        selected = activeDestination == TeslaKeyDestination.SETTINGS,
+                        onClick = { onSelectDestination(TeslaKeyDestination.SETTINGS) },
+                        icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.nav_settings),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                fontSize = 9.sp
+                            )
+                        },
+                        colors = navItemColors()
+                    )
                 }
             }
         }
     ) { innerPadding ->
-        androidx.compose.foundation.layout.Box(modifier = Modifier.padding(innerPadding)) {
+        Box(modifier = Modifier.padding(innerPadding)) {
             val effectiveDestination = if (isVehicleConfirmed) activeDestination else TeslaKeyDestination.KEY
             when (effectiveDestination) {
                 TeslaKeyDestination.KEY -> KeyControlScreen(
@@ -173,6 +186,7 @@ fun TeslaKeyApp(
                     discoveredCars = discoveredCars,
                     enrollmentState = enrollmentState,
                     closureState = closureState,
+                    activityStage = activityStage,
                     passivePhoneKeyEnabled = config.passivePhoneKeyEnabled,
                     lastError = lastBleError,
                     currentRssi = currentRssi,
@@ -197,11 +211,14 @@ fun TeslaKeyApp(
                     onUnlockWithBiometric = onUnlockWithBiometric,
                     onTrunkWithBiometric = onTrunkWithBiometric,
                     onFrunkWithBiometric = onFrunkWithBiometric,
+                    onWakeVehicle = onWakeVehicle,
+                    onExecuteBleCommand = onExecuteBleCommand,
                     onTogglePassivePhoneKey = onTogglePassivePhoneKey
                 )
                 TeslaKeyDestination.TELEMETRY -> TelemetryScreen(
-                    telemetry = telemetry,
-                    isAsleep = isVehicleAsleep,
+                    telemetry = mergedTelemetry,
+                    snapshot = vehicleSnapshot,
+                    isAsleep = effectiveAsleep,
                     isSyncing = isSyncingTelemetry,
                     errorMessage = telemetryError,
                     onSyncNow = onSyncTelemetryNow
@@ -217,9 +234,11 @@ fun TeslaKeyApp(
                     config = config,
                     currentLanguage = currentLanguage,
                     authError = authError,
+                    publicKeyPem = publicKeyPem,
                     onChangeLanguage = onChangeLanguage,
                     onGoogleSignIn = onGoogleSignIn,
                     onClearWebCache = onClearWebCache,
+                    onResetBleKey = onResetBleKey,
                     onSaveConfig = onSaveConfig,
                     onSignOut = onSignOut
                 )

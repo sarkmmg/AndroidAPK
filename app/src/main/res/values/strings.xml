@@ -9,7 +9,7 @@
     <string name="nav_settings">Settings</string>
 
     <!-- Key & BLE -->
-    <string name="key_title">Tesla Key &amp; BLE</string>
+    <string name="key_title">Tesla Key</string>
     <string name="vin_label">Vehicle VIN (17 chars)</string>
     <string name="vin_hint">e.g. 5YJ3E1EA1NF000001</string>
     <string name="ble_expected_name">Expected BLE name: %1$s</string>
@@ -27,14 +27,31 @@
     <string name="disconnect_device">Disconnect</string>
     <string name="enroll_key">Enroll Phone Key</string>
     <string name="enroll_instruction">Nothing pops up on the car screen automatically. Hold your physical Tesla NFC key card on the center console (behind the cupholders) for ~2 seconds, then confirm on the car screen.</string>
+    <string name="enroll_instruction_charger">Nothing pops up on the car screen automatically. Place your physical Tesla NFC key card on the left wireless phone charger pad for ~2 seconds, then confirm on the car screen.</string>
+    <string name="legacy_sx_unsupported">Pre-2021 Model S and Model X (%1$s) do not support Tesla BLE Phone Key.</string>
+    <string name="vin_vehicle_detected">%1$s · BLE Compatible</string>
     <string name="verify_key_status">Check Key Status</string>
     <string name="enroll_success">Phone key enrolled cleanly.</string>
     <string name="session_status_ready">BLE Session: Authenticated</string>
     <string name="session_status_waiting">BLE Connected (key not yet enrolled or session pending)</string>
+    <string name="stage_connecting">Connecting to vehicle…</string>
+    <string name="stage_securing">Securing encrypted BLE session…</string>
+    <string name="stage_waking">Waking vehicle…</string>
+    <string name="stage_sending">Sending command…</string>
+    <string name="stage_refreshing">Reading vehicle telemetry…</string>
     <string name="lock_car">Lock</string>
     <string name="unlock_car">Unlock</string>
     <string name="trunk_toggle">Trunk</string>
     <string name="frunk_open">Frunk</string>
+    <string name="wake_car">Wake Vehicle</string>
+    <string name="charge_port_open">Charge Port</string>
+    <string name="climate_on">Climate On</string>
+    <string name="climate_off">Climate Off</string>
+    <string name="charge_start">Start Charge</string>
+    <string name="charge_stop">Stop Charge</string>
+    <string name="honk_horn">Honk</string>
+    <string name="flash_lights">Flash</string>
+    <string name="climate_and_charge_title">Climate, Charging &amp; Utilities</string>
     <string name="passive_mode_title">Auto Unlock / Walk-Away Lock</string>
     <string name="passive_mode_desc">Auto-unlocks when you approach (&gt;= -66 dBm) and auto-locks when you walk away (&lt;= -84 dBm)</string>
     <string name="require_biometric_title">Require PIN / Biometric on Unlock</string>
@@ -54,17 +71,32 @@
     <string name="open_app_settings">Open App Settings</string>
 
     <!-- Telemetry -->
-    <string name="telemetry_title">Telemetry Bridge</string>
+    <string name="telemetry_title">BLE Telemetry</string>
+    <string name="ble_live_badge">Direct Offline BLE Link</string>
     <string name="battery_label">Battery</string>
     <string name="range_label">Range</string>
     <string name="odometer_label">Odometer</string>
     <string name="charging_label">Charging</string>
     <string name="cabin_temp_label">Cabin</string>
     <string name="outside_temp_label">Outside</string>
+    <string name="climate_status_label">Climate</string>
+    <string name="closures_status_label">Security &amp; Closures</string>
+    <string name="frunk_label">Frunk</string>
+    <string name="trunk_label">Trunk</string>
+    <string name="charge_port_label">Charge Port</string>
+    <string name="windows_label">Windows</string>
+    <string name="sentry_label">Sentry</string>
+    <string name="lock_state_locked">Locked</string>
+    <string name="lock_state_unlocked">Unlocked</string>
+    <string name="state_open">Open</string>
+    <string name="state_closed">Closed</string>
+    <string name="state_on">On</string>
+    <string name="state_off">Off</string>
     <string name="tires_label">Tire Pressures (bar)</string>
     <string name="software_label">Software</string>
-    <string name="sleep_backoff_notice">Vehicle asleep — polling backed off without waking car.</string>
-    <string name="poll_now">Sync Now</string>
+    <string name="sleep_backoff_notice">Vehicle is asleep — infotainment telemetry skipped so battery stays conserved.</string>
+    <string name="poll_now">Sync BLE</string>
+    <string name="wake_and_sync">Wake &amp; Sync BLE</string>
 
     <!-- Settings & WebShell -->
     <string name="settings_title">Security &amp; TeslaMedia API</string>
@@ -79,6 +111,9 @@
     <string name="share_location_web_desc">Optional (off by default). Only shares location with teslamedia.onrender.com while the app is open on screen. No background tracking.</string>
     <string name="clear_cache_button">Clear WebView Cache</string>
     <string name="cache_cleared_notice">WebView cache cleared.</string>
+    <string name="copy_public_key_pem">Copy Phone Public Key (PEM)</string>
+    <string name="public_key_copied">Public key copied to clipboard.</string>
+    <string name="reset_ble_key">Regenerate BLE Phone Key</string>
     <string name="app_version_label">App Version: %1$s</string>
     <string name="vehicle_id_label">Vehicle ID (optional)</string>
     <string name="save_settings">Save Encrypted</string>
