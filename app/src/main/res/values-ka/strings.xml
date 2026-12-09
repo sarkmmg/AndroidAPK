@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TeslaKey Companion</string>
+
+    <!-- ქვედა ნავიგაცია -->
+    <string name="nav_key">გასაღები</string>
+    <string name="nav_telemetry">სტატუსი</string>
+    <string name="nav_webshell">მედია</string>
+    <string name="nav_settings">პარამ.</string>
+
+    <!-- გასაღები და BLE -->
+    <string name="key_title">Tesla გასაღები</string>
+    <string name="vin_label">ავტომობილის VIN (17 სიმბოლო)</string>
+    <string name="vin_hint">მაგ. 5YJ3E1EA1NF000001</string>
+    <string name="ble_expected_name">მოსალოდნელი BLE: %1$s</string>
+    <string name="scan_vehicles">ძებნა</string>
+    <string name="stop_scan">გაჩერება</string>
+    <string name="scanning_status">მიმდინარეობს Tesla BLE მოწყობილობების ძებნა… დარწმუნდით, რომ ავტომობილი ახლოსაა და გაღვიძებულია.</string>
+    <string name="mac_address_label">ან დაუკავშირდით BLE MAC-ით</string>
+    <string name="mac_address_hint">მაგ. 04:EE:03:EF:95:2C</string>
+    <string name="toggle_mac_connect">MAC-ით დაკავშირება</string>
+    <string name="connect_mac">MAC-ით კავშირი</string>
+    <string name="connect_device">დაკავშირება</string>
+    <string name="ble_vin_matched">დაემთხვა · მონიშნულია</string>
+    <string name="confirm_and_request_key">დადასტურება და დამატების მოთხოვნა</string>
+    <string name="connecting_and_requesting">მიმდინარეობს კავშირი და დამატების მოთხოვნის გაგზავნა…</string>
+    <string name="disconnect_device">გათიშვა</string>
+    <string name="enroll_key">გასაღების დამატება</string>
+    <string name="enroll_instruction">მანქანის ეკრანზე თავიდან არაფერი გამოჩნდება — მიადეთ და გააჩერეთ Tesla-ს NFC გასაღები ბარათი ცენტრალურ კონსოლზე (ჭიქების სადგამის უკან) ~2 წამით, შემდეგ დაადასტურეთ ეკრანზე.</string>
+    <string name="enroll_instruction_charger">მანქანის ეკრანზე თავიდან არაფერი გამოჩნდება — დადეთ Tesla-ს NFC გასაღები ბარათი უსადენო დამტენის მარცხენა პადზე ~2 წამით, შემდეგ დაადასტურეთ ეკრანზე.</string>
+    <string name="legacy_sx_unsupported">2021 წლამდე Model S და Model X (%1$s) არ უჭერს მხარს BLE გასაღებს.</string>
+    <string name="vin_vehicle_detected">%1$s · BLE მხარდაჭერილია</string>
+    <string name="verify_key_status">გასაღების შემოწმება</string>
+    <string name="enroll_success">ტელეფონის გასაღები წარმატებით დაემატა.</string>
+    <string name="session_status_ready">BLE სესია: აქტიურია</string>
+    <string name="session_status_waiting">BLE დაკავშირებულია (გასაღები არ არის დამატებული)</string>
+    <string name="stage_connecting">მიმდინარეობს კავშირი…</string>
+    <string name="stage_securing">დაშიფრული BLE სესიის დამყარება…</string>
+    <string name="stage_waking">ავტომობილის გაღვიძება…</string>
+    <string name="stage_sending">ბრძანების გაგზავნა…</string>
+    <string name="stage_refreshing">ტელემეტრიის წაკითხვა…</string>
+    <string name="lock_car">ჩაკეტვა</string>
+    <string name="unlock_car">გაღება</string>
+    <string name="trunk_open">საბარგ. გაღება</string>
+    <string name="trunk_close">საბარგ. დაკეტვა</string>
+    <string name="frunk_open">წინა კაპოტი</string>
+    <string name="frunk_open_badge">კაპოტი ღიაა</string>
+    <string name="trunk_open_badge">საბარგული ღიაა</string>
+    <string name="wake_car">გაღვიძება</string>
+    <string name="charge_port_open">პორტის გაღება</string>
+    <string name="charge_port_close">პორტის დახურვა</string>
+    <string name="windows_vent">განიავება</string>
+    <string name="windows_close">ფანჯ. დაკეტვა</string>
+    <string name="sentry_short">Sentry</string>
+    <string name="climate_control_title">კლიმატ-კონტროლი</string>
+    <string name="climate_on">კლიმატის ჩართვა</string>
+    <string name="climate_off">კლიმატის გამორთვა</string>
+    <string name="target_temp_label">ტემპერატურა</string>
+    <string name="apply_action">დაყენება</string>
+    <string name="defrost_max">მაქს. გათბობა</string>
+    <string name="wheel_heater">საჭის გათბობა</string>
+    <string name="seat_driver">მძღ. სავარძ.</string>
+    <string name="seat_passenger">მგზ. სავარძ.</string>
+    <string name="climate_keeper_label">კლიმატის რეჟიმი</string>
+    <string name="keeper_off">გამორთ.</string>
+    <string name="keeper_keep">შენარჩ.</string>
+    <string name="keeper_dog">ძაღლი</string>
+    <string name="keeper_camp">კემპ.</string>
+    <string name="charging_control_title">დამტენის მართვა</string>
+    <string name="charge_start">დატენვის დაწყება</string>
+    <string name="charge_stop">დატენვის შეჩერება</string>
+    <string name="charge_limit_label">დატენვის ლიმიტი</string>
+    <string name="charge_amps_label">ამპერაჟი (A)</string>
+    <string name="charge_schedule_label">დატენვის დრო</string>
+    <string name="charge_schedule_set">დროის დაყენება</string>
+    <string name="charge_schedule_cancel">გაუქმება</string>
+    <string name="honk_horn">სიგნალი</string>
+    <string name="flash_lights">ფარები</string>
+    <string name="passive_mode_title">ავტომატური გაღება / ჩაკეტვა</string>
+    <string name="passive_mode_desc">მიახლოებისას გაიღება (&gt;= -66 dBm) და დაშორებისას ჩაიკეტება (&lt;= -84 dBm)</string>
+    <string name="require_biometric_title">ტელეფონის PIN/ბიომეტრია გაღებაზე</string>
+    <string name="biometric_unlock_title">დაადასტურეთ ბრძანება</string>
+    <string name="biometric_unlock_subtitle">საჭიროა ბიომეტრიული ან მოწყობილობის პაროლით დადასტურება</string>
+
+    <!-- შეცდომები და ნებართვები -->
+    <string name="bluetooth_off_title">Bluetooth გამორთულია</string>
+    <string name="bluetooth_off_desc">ჩართეთ Bluetooth, რათა აპმა იპოვოს და მართოს თქვენი Tesla BLE-ით.</string>
+    <string name="enable_bluetooth">Bluetooth-ის ჩართვა</string>
+    <string name="location_off_title">მდებარეობა (Location) გამორთულია</string>
+    <string name="location_off_desc">Android ბლოკავს Tesla-ს BLE iBeacon სიგნალებს, თუ ტელეფონზე Location ჩართული არ არის.</string>
+    <string name="enable_location">Location-ის ჩართვა</string>
+    <string name="permissions_title">საჭირო ნებართვები</string>
+    <string name="permissions_rationale">TeslaKey Companion-ს სჭირდება „ახლომდებარე მოწყობილობები“ (Nearby devices) და მდებარეობა (Location), რადგან Tesla მუშაობს როგორც BLE iBeacon და Location-ის გარეშე Android მალავს სიგნალს.</string>
+    <string name="grant_permissions">ნებართვების მინიჭება</string>
+    <string name="open_app_settings">აპის პარამეტრების გახსნა</string>
+
+    <!-- ტელემეტრია -->
+    <string name="telemetry_title">BLE ტელემეტრია</string>
+    <string name="ble_live_badge">პირდაპირი BLE კავშირი</string>
+    <string name="firebase_upload_ok">BLE აქტიურია · აიტვირთა Firebase-ში</string>
+    <string name="battery_label">ბატარეა</string>
+    <string name="range_label">მარაგი</string>
+    <string name="odometer_label">გარბენი</string>
+    <string name="charging_label">დატენვა</string>
+    <string name="cabin_temp_label">სალონი</string>
+    <string name="outside_temp_label">გარე</string>
+    <string name="climate_status_label">კლიმატი</string>
+    <string name="closures_status_label">უსაფრთხოება და კარები</string>
+    <string name="frunk_label">წინა კაპოტი</string>
+    <string name="trunk_label">საბარგული</string>
+    <string name="charge_port_label">დამტენის პორტი</string>
+    <string name="windows_label">ფანჯრები</string>
+    <string name="sentry_label">Sentry რეჟიმი</string>
+    <string name="lock_state_locked">ჩაკეტილია</string>
+    <string name="lock_state_unlocked">ღიაა</string>
+    <string name="state_open">ღია</string>
+    <string name="state_closed">დახურული</string>
+    <string name="state_on">ჩართული</string>
+    <string name="state_off">გამორთული</string>
+    <string name="state_awake">გაღვიძებული</string>
+    <string name="state_asleep">სძინავს</string>
+    <string name="tires_label">საბურავების წნევა (ბარი)</string>
+    <string name="software_label">პროგრამული ვერსია</string>
+    <string name="sleep_backoff_notice">ავტომობილს სძინავს — ბატარეის დაზოგვისთვის სრული ტელემეტრია არ წაკითხულა.</string>
+    <string name="poll_now">BLE განახლება</string>
+    <string name="wake_and_sync">გაღვიძება და BLE წაკითხვა</string>
+
+    <!-- პარამეტრები და WebShell -->
+    <string name="settings_title">Firebase და პარამეტრები</string>
+    <string name="language_label">აპლიკაციის ენა</string>
+    <string name="firebase_rtdb_label">Firebase RTDB მისამართი (ტელემეტრიის ასატვირთად)</string>
+    <string name="firebase_rtdb_hint">https://your-project-default-rtdb.firebaseio.com</string>
+    <string name="firebase_auth_label">Firebase Auth ტოკენი / Secret (არასავალდებულო)</string>
+    <string name="firebase_sync_note">ტელემეტრია იკითხება პირდაპირ მანქანიდან BLE-ით Google-ის გარეშე. თუ Firebase მისამართს მიუთითებთ, მონაცემები აიტვირთება /vehicles/&lt;VIN&gt;/telemetry.json-ში.</string>
+    <string name="server_api_label">TeslaMedia ვებ-მისამართი</string>
+    <string name="share_location_web_title">მდებარეობის გაზიარება TeslaMedia-სთან (წინა ფონზე)</string>
+    <string name="share_location_web_desc">არასავალდებულოა (ნაგულისხმევად გამორთულია). მდებარეობა გადაეცემა teslamedia.onrender.com-ს მხოლოდ აპის გახსნისას, ფონური თვალთვალის გარეშე.</string>
+    <string name="clear_cache_button">WebView ქეშის გასუფთავება</string>
+    <string name="cache_cleared_notice">ქეში გასუფთავდა.</string>
+    <string name="copy_public_key_pem">ტელეფონის Public Key-ს კოპირება (PEM)</string>
+    <string name="public_key_copied">Public Key დაკოპირდა.</string>
+    <string name="reset_ble_key">BLE გასაღების ხელახლა გენერაცია</string>
+    <string name="app_version_label">აპის ვერსია: %1$s</string>
+    <string name="vehicle_id_label">ავტომობილის ID (არასავალდებულო)</string>
+    <string name="save_settings">დაშიფრულად შენახვა</string>
+    <string name="settings_saved_banner">შენახულია.</string>
+    <string name="sign_out">გასვლა და მონაცემების წაშლა</string>
+    <string name="service_notification_title">TeslaKey BLE სერვისი აქტიურია</string>
+    <string name="service_notification_text">BLE გასაღების და სიახლოვის მონიტორი</string>
+    <string name="push_channel_name">TeslaMedia შეტყობინებები</string>
+    <string name="webshell_loading">TeslaMedia იტვირთება…</string>
+    <string name="webshell_offline_title">კავშირი ვერ დამყარდა</string>
+    <string name="webshell_offline_desc">შეამოწმეთ ინტერნეტი და სცადეთ ხელახლა.</string>
+    <string name="webshell_retry">ხელახლა ცდა</string>
+</resources>
